@@ -50,7 +50,7 @@
         regexp: "^FRONTEND_PORT="
         line: "FRONTEND_PORT={{ public_port }}"
 
-    - name: Build and start the two containers
+    - name: Build and start the three containers
       ansible.builtin.command: docker compose up -d --build
       args:
         chdir: "{{ app_dir }}"

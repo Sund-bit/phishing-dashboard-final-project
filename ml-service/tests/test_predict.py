@@ -1,6 +1,6 @@
-"""Tests for the Python model used by the PHP API.
+"""Tests for the prediction code of the Flask ML service.
 
-    python -m pytest -q backend/tests/python
+    python -m pytest -q ml-service/tests
 """
 import json
 import subprocess
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-ML = Path(__file__).resolve().parents[2] / "ml"
-ROOT = ML.parents[1]
+ML = Path(__file__).resolve().parents[1]
+ROOT = ML.parent
 sys.path.insert(0, str(ML))
 
 import predict as P  # noqa: E402
@@ -49,7 +49,7 @@ def test_fields_and_normalisation(booster):
     ('not json', 2),
 ])
 def test_cli_contract(payload, code):
-    """PHP calls predict.py with JSON on stdin; check exit codes and JSON on stdout."""
+    """predict.py on the command line: JSON in on stdin, JSON out on stdout."""
     p = subprocess.run([sys.executable, str(ML / "predict.py")], input=payload,
                        capture_output=True, text=True, cwd=ML)
     assert p.returncode == code
@@ -57,7 +57,7 @@ def test_cli_contract(payload, code):
 
 
 def test_backend_copy_matches_research_code():
-    """backend/ml/novelty_features.py must be identical to ml/novelty_features.py."""
+    """ml-service/novelty_features.py must be identical to ml/novelty_features.py."""
     research = ROOT / "ml" / "novelty_features.py"
     if not research.exists():
         pytest.skip("research folder not present")

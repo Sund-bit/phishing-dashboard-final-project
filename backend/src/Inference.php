@@ -2,67 +2,69 @@
 declare(strict_types=1);
 
 /**
- * Runs the Python model (backend/ml/predict.py) inside the same container.
- * JSON goes in on stdin and comes back on stdout, so PHP never parses model files itself.
+ * Talks to the Flask ML service (container "ml") over HTTP.
+ * PHP owns the public REST API (routing, validation, CORS); Flask only runs the model.
+ *
+ *   POST {ML_SERVICE_URL}/predict   {"url": "..."}
+ *   GET  {ML_SERVICE_URL}/model
+ *   GET  {ML_SERVICE_URL}/health
  */
 final class Inference
 {
-    public static function mlDir(): string
+    public static function serviceUrl(): string
     {
-        return getenv('ML_DIR') ?: dirname(__DIR__) . '/ml';
+        return rtrim(getenv('ML_SERVICE_URL') ?: 'http://localhost:8000', '/');
     }
 
-    public static function pythonBin(): string
+    /** @return array{0:int,1:array} [HTTP status (0 = unreachable), decoded JSON] */
+    private static function call(string $method, string $path, ?array $body = null, int $timeout = 20): array
     {
-        $env = getenv('PYTHON_BIN');
-        if ($env) {
-            return $env;
+        $opts = ['http' => [
+            'method' => $method,
+            'timeout' => $timeout,
+            'ignore_errors' => true,          // keep the body on 4xx/5xx
+            'header' => "Accept: application/json\r\n",
+        ]];
+        if ($body !== null) {
+            $opts['http']['header'] .= "Content-Type: application/json\r\n";
+            $opts['http']['content'] = json_encode($body);
         }
-        // Docker image: the Python environment lives in /opt/venv
-        return is_executable('/opt/venv/bin/python') ? '/opt/venv/bin/python' : 'python3';
+        $raw = @file_get_contents(self::serviceUrl() . $path, false, stream_context_create($opts));
+        if ($raw === false) {
+            return [0, ['error' => 'ML service (Flask) is not reachable']];
+        }
+        $headers = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        $status = preg_match('#^HTTP/\S+\s+(\d{3})#', $headers[0] ?? '', $m) ? (int) $m[1] : 0;
+        $data = json_decode($raw, true);
+        return [$status, is_array($data) ? $data : ['error' => 'ML service returned no valid JSON']];
     }
 
-    /** @return array{0:int,1:array} [exit code, decoded JSON] */
+    /** @return array{0:int,1:array} [HTTP status to send back, JSON body] */
     public static function predict(string $url): array
     {
-        $cmd = [self::pythonBin(), self::mlDir() . '/predict.py'];
-        $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $proc = proc_open($cmd, $spec, $pipes, self::mlDir());
-        if (!is_resource($proc)) {
-            return [1, ['error' => 'Could not start the Python model']];
+        [$status, $data] = self::call('POST', '/predict', ['url' => $url]);
+        if ($status === 200) {
+            return [200, $data];
         }
-        fwrite($pipes[0], json_encode(['url' => $url]));
-        fclose($pipes[0]);
-        $out = stream_get_contents($pipes[1]);
-        $err = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($proc);
-
-        $data = json_decode((string) $out, true);
-        if (!is_array($data)) {
-            error_log('predict.py failed: ' . $err);
-            return [1, ['error' => 'Model returned no valid JSON']];
+        if ($status === 400) {
+            return [400, $data];
         }
-        return [$code, $data];
+        error_log('Flask /predict failed: status ' . $status);
+        return [502, $data + ['error' => 'Prediction failed']];
     }
 
-    /** Model description, read straight from meta.json (no Python needed). */
+    /** Model description from the Flask service ([] if it is down). */
     public static function modelInfo(): array
     {
-        $file = self::mlDir() . '/model/meta.json';
-        $meta = json_decode((string) @file_get_contents($file), true);
-        if (!is_array($meta)) {
-            return [];
-        }
-        return [
-            'defence' => $meta['defence'] ?? null,
-            'model' => $meta['model'] ?? null,
-            'seed' => $meta['seed'] ?? null,
-            'threshold' => $meta['threshold'] ?? null,
-            'false_alarm_budget' => $meta['false_alarm_budget'] ?? null,
-            'test_metrics' => $meta['test_metrics'] ?? null,
-            'n_features' => count($meta['feature_columns'] ?? []),
-        ];
+        [$status, $data] = self::call('GET', '/model', null, 5);
+        return $status === 200 ? $data : [];
+    }
+
+    public static function serviceUp(): bool
+    {
+        [$status] = self::call('GET', '/health', null, 3);
+        return $status === 200;
     }
 }

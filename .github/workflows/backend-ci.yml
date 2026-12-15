@@ -1,12 +1,13 @@
 name: Backend CI
 
+# PHP REST API only. The model service has its own workflow (ml-service-ci.yml).
 on:
   push:
     branches: [main, dev]
-    paths: ["backend/**", "ml/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
   pull_request:
     branches: [main]
-    paths: ["backend/**", "ml/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
   workflow_dispatch:
 
 jobs:
@@ -23,24 +24,9 @@ jobs:
       - name: PHP unit tests
         run: php backend/tests/php/run_tests.php
 
-  python:
-    name: Model tests (Python)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/ml/requirements.txt
-      - name: Install packages
-        run: pip install -r backend/ml/requirements.txt pytest
-      - name: Model and feature tests
-        run: python -m pytest -q backend/tests/python ml/test_novelty_features.py
-
-  php-with-model:
-    name: PHP calls the Python model
-    needs: [php, python]
+  php-with-flask:
+    name: PHP calls the Flask ML service
+    needs: php
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,29 +37,39 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: backend/ml/requirements.txt
-      - run: pip install -r backend/ml/requirements.txt
+          cache-dependency-path: ml-service/requirements.txt
+      - run: pip install -r ml-service/requirements.txt
+      - name: Start the Flask ML service
+        working-directory: ml-service
+        run: |
+          nohup python app.py > flask.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
       - name: PHP tests including real predictions
         env:
           RUN_MODEL_TESTS: "1"
-          PYTHON_BIN: python
+          ML_SERVICE_URL: http://localhost:8000
         run: php backend/tests/php/run_tests.php
+      - name: Flask log
+        if: always()
+        run: cat ml-service/flask.log || true
 
   docker:
     name: Build backend image (multi-stage)
-    needs: [php, python]
+    needs: php
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build
+      - name: Build (stage 1 runs lint and unit tests)
         run: docker build --target runtime -t phishguard-backend:ci backend
       - name: Run the image and call the API
         run: |
           docker run -d --name api -p 5000:80 phishguard-backend:ci
           for i in $(seq 1 30); do curl -sf http://localhost:5000/api/health && break; sleep 2; done
-          curl -sf -X POST http://localhost:5000/api/predict \
-               -H "Content-Type: application/json" \
-               -d '{"url": "http://192.168.4.2:8080/paypal/login.php"}' | grep -q '"prediction":"phishing"'
+          curl -sf http://localhost:5000/api/health | grep -q '"backend":"php"'
+          curl -sf http://localhost:5000/api/results/baseline | grep -q '"Random Forest"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:5000/api/predict \
+                 -H "Content-Type: application/json" -d '{}')
+          test "$code" = "400"
       - name: Container logs
         if: always()
         run: docker logs api || true

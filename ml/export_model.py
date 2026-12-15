@@ -1,15 +1,15 @@
 """
 Export the proposed model (D6: mixed format-randomised training + 29 suspicious-domain
-features, XGBoost, seed 42) for the PHP backend (backend/ml/predict.py).
+features, XGBoost, seed 42) for the Flask ML service (ml-service/).
 
 It uses exactly the same split, augmentation and threshold rule as ml/extended.py, so the
 exported model is the one reported in the paper (seed 42 row of seeds_raw.csv).
 
-    python ml/export_model.py          # ~5 min, writes backend/ml/model/
+    python ml/export_model.py          # ~5 min, writes ml-service/model/
 
 Outputs
-    backend/ml/model/model.json   XGBoost booster
-    backend/ml/model/meta.json    feature order, threshold (1 % false-alarm budget), test metrics
+    ml-service/model/model.json   XGBoost booster
+    ml-service/model/meta.json    feature order, threshold (1 % false-alarm budget), test metrics
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ import extended as E  # noqa: E402
 DEFENCE = "D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain"
 MODEL = "XGBoost"
 SEED = 42
-OUT = HERE.parent / "backend" / "ml" / "model"
+OUT = HERE.parent / "ml-service" / "model"
 
 
 def main():

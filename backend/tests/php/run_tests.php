@@ -4,7 +4,8 @@ declare(strict_types=1);
 /**
  * Unit tests for the PHP API (no framework needed).
  *   php backend/tests/php/run_tests.php            -> exit code 0 when all pass
- * Tests that need Python (real predictions) run only when RUN_MODEL_TESTS=1.
+ * Tests that need the Flask ML service run only when RUN_MODEL_TESTS=1
+ * (ML_SERVICE_URL points to it, default http://localhost:8000).
  */
 require_once __DIR__ . '/../../src/Validator.php';
 require_once __DIR__ . '/../../src/Inference.php';
@@ -28,12 +29,15 @@ check('empty url rejected', Validator::predictRequest(['url' => '   ']) !== null
 check('number rejected', Validator::predictRequest(['url' => 5]) !== null);
 check('too long rejected', Validator::predictRequest(['url' => str_repeat('a', 3000)]) !== null);
 
-echo "Model metadata" . PHP_EOL;
-$info = Inference::modelInfo();
-check('meta.json readable', $info !== []);
-check('45 features', ($info['n_features'] ?? 0) === 45);
-check('threshold between 0 and 1', ($info['threshold'] ?? 0) > 0 && ($info['threshold'] ?? 1) < 1);
-check('model file present', is_file(Inference::mlDir() . '/model/model.json'));
+echo "ML service client" . PHP_EOL;
+putenv('ML_SERVICE_URL=http://ml:8000/');
+check('service url from env, trailing slash removed', Inference::serviceUrl() === 'http://ml:8000');
+putenv('ML_SERVICE_URL=http://127.0.0.1:9');      // nothing listens on port 9
+[$downCode, $downBody] = Inference::predict('https://example.com');
+check('unreachable service gives 502', $downCode === 502);
+check('unreachable service gives an error message', isset($downBody['error']));
+check('model info empty when service is down', Inference::modelInfo() === []);
+putenv('ML_SERVICE_URL');
 
 echo "Results tables" . PHP_EOL;
 $base = Results::table('baseline');
@@ -47,11 +51,15 @@ check('dashboard origin allowed', in_array('http://localhost:4200', Http::allowe
 check('other origin not allowed', !in_array('http://evil.example', Http::allowedOrigins(), true));
 
 if (getenv('RUN_MODEL_TESTS') === '1') {
-    echo "Model (Python)" . PHP_EOL;
+    echo "Flask ML service (" . Inference::serviceUrl() . ")" . PHP_EOL;
+    check('service is up', Inference::serviceUp());
+    $info = Inference::modelInfo();
+    check('model has 45 features', ($info['n_features'] ?? 0) === 45);
+    check('threshold between 0 and 1', ($info['threshold'] ?? 0) > 0 && ($info['threshold'] ?? 1) < 1);
     [$c1, $r1] = Inference::predict('http://192.168.4.2:8080/paypal/login.php');
-    check('IP + login URL is phishing', $c1 === 0 && ($r1['prediction'] ?? '') === 'phishing');
+    check('IP + login URL is phishing', $c1 === 200 && ($r1['prediction'] ?? '') === 'phishing');
     [$c2, $r2] = Inference::predict('https://www.wikipedia.org');
-    check('wikipedia is legitimate', $c2 === 0 && ($r2['prediction'] ?? '') === 'legitimate');
+    check('wikipedia is legitimate', $c2 === 200 && ($r2['prediction'] ?? '') === 'legitimate');
     check('five reasons returned', count($r1['top_reasons'] ?? []) === 5);
 }
 

@@ -28,29 +28,32 @@ robustness against evasion as future work.
 | Step | What is in this repository |
 | --- | --- |
 | 1. Research and dataset | `data/` (LegitPhish), `ml/` experiments, `paper/` |
-| 2. Multi-tech stack | **PHP REST API** (`backend/`), **Angular** UI (`frontend/`), CORS for local development |
+| 2. Multi-tech stack | **PHP REST API** (`backend/`), **Flask ML service** (`ml-service/`), **Angular** UI (`frontend/`), CORS for local development |
 | 3. Git and GitHub | `main` + `dev` branches, `.gitignore`, `.env.example` |
-| 4. Decoupled CI | `backend-ci.yml`, `frontend-ci.yml`, `integration-e2e.yml` (quality gate) |
-| 5. Docker | multi-stage `backend/Dockerfile` and `frontend/Dockerfile`, `.dockerignore` in each, one `compose.yaml` |
+| 4. Decoupled CI | `backend-ci.yml`, `ml-service-ci.yml`, `frontend-ci.yml`, `integration-e2e.yml` (quality gate) |
+| 5. Docker | multi-stage `frontend/`, `backend/` and `ml-service/` Dockerfiles, `.dockerignore` in each, one `compose.yaml` |
 | 6. AWS EC2 | `deploy-ec2.yml` (CD over SSH), `ansible/setup_ec2.yml`, `deploy/ec2-setup.sh` |
-| 7. Ansible | `ansible/inventory.ini` (the two containers), `ansible/install_monitoring.yml` (idempotent) |
+| 7. Ansible | `ansible/inventory.ini` (the three containers), `ansible/install_monitoring.yml` (idempotent) |
 | 8. Paper | `paper/main.tex` (Elsevier format, DevOps section) + `paper/Phishing_paper.pdf` |
 
-## Architecture: two containers
+## Architecture: three containers
 
 ```
 Browser ──► frontend container (Nginx + Angular build, port 4200)
                  │  /api/*
                  ▼
             backend container (PHP 8.3 REST API on Apache, port 5000)
-                 │  JSON on stdin/stdout
+                 │  HTTP + JSON  (http://ml:8000/predict)
                  ▼
-            Python model inside the same container (D6 XGBoost, 45 features)
+            ml container (Flask + gunicorn, port 8000): D6 XGBoost, 45 features
 ```
+
+PHP owns the public API (routing, validation, CORS, research tables). Flask only runs the model.
+The browser never calls Flask directly, so Flask needs no CORS.
 
 | Route (PHP) | Method | Returns |
 | --- | --- | --- |
-| `/api/health` | GET | status, PHP version, model present |
+| `/api/health` | GET | status, PHP version, whether the Flask ML service is up |
 | `/api/model` | GET | model, threshold (1% false alarms), test metrics |
 | `/api/results/baseline` | GET | 4 models on the standard 80/20 benchmark |
 | `/api/results/robustness` | GET | D0-D6 robustness results (mean of 3 seeds) |
@@ -59,23 +62,27 @@ Browser ──► frontend container (Nginx + Angular build, port 4200)
 ## Project structure
 
 ```
-backend/                     PHP REST API + model  (container 1)
+backend/                     PHP REST API  (container 2)
   public/index.php           router: all /api routes
-  src/                       Http (JSON, CORS), Validator, Inference (calls Python), Results (CSV -> JSON)
-  ml/predict.py              Python model: JSON in, JSON out
-  ml/features.py, ml/novelty_features.py, ml/model/   45 features + exported D6 XGBoost
+  src/                       Http (JSON, CORS), Validator, Inference (HTTP client for Flask), Results (CSV -> JSON)
   apache/api.conf            Apache site (FallbackResource -> index.php)
-  tests/php/run_tests.php    PHP unit tests      tests/python/   model tests
-  Dockerfile                 multi-stage: Python build stage -> PHP/Apache runtime
-frontend/                    Angular dashboard  (container 2)
+  tests/php/run_tests.php    PHP unit tests
+  Dockerfile                 multi-stage: php-cli check stage (lint + tests) -> PHP/Apache runtime
+ml-service/                  Flask ML service  (container 3)
+  app.py                     Flask routes: /health, /model, /predict
+  predict.py                 prediction + TreeSHAP reasons
+  features.py, novelty_features.py, model/   45 features + exported D6 XGBoost
+  tests/                     pytest: Flask routes and model
+  Dockerfile                 multi-stage: Python venv build -> slim runtime with gunicorn
+frontend/                    Angular dashboard  (container 1)
   src/environments/          apiBase: '' in Docker (Nginx proxy), localhost:5000 with npm start
   nginx.conf                 serves the app, forwards /api/* to the backend
   Dockerfile                 multi-stage: Node build -> Nginx runtime
-compose.yaml                 the two services, ports, health check
+compose.yaml                 the three services, ports, health checks, start order
 .env.example                 settings template (copy to .env)
 ansible/                     inventory.ini, install_monitoring.yml, setup_ec2.yml, Dockerfile (Windows)
 deploy/ec2-setup.sh          manual EC2 setup script
-.github/workflows/           backend-ci, frontend-ci, integration-e2e, deploy-pages, deploy-ec2
+.github/workflows/           backend-ci, ml-service-ci, frontend-ci, integration-e2e, deploy-pages, deploy-ec2
 ml/                          research code (features, experiments, export_model.py)
 paper/                       LaTeX source and PDF
 data/                        LegitPhish dataset
@@ -87,23 +94,25 @@ data/                        LegitPhish dataset
 
 ```bash
 docker compose up --build        # first time 5-10 minutes
-# Dashboard: http://localhost:4200      PHP API: http://localhost:5000/api/health
-docker compose ps                # two containers: phishguard-frontend, phishguard-backend
+# Dashboard: http://localhost:4200   PHP API: http://localhost:5000/api/health   Flask: http://localhost:8000/health
+docker compose ps                # three containers: phishguard-frontend, phishguard-backend, phishguard-ml
 docker compose down
 ```
 
 Open `http://localhost:4200`, not the `172.x.x.x` address printed in the logs: that address is
 inside Docker's network and is not reachable from the browser.
 
-**Without Docker (two terminals):**
+**Without Docker (three terminals):**
 
 ```bash
-# terminal 1: PHP API on port 5000 (needs PHP 8.3 and Python with backend/ml/requirements.txt)
-pip install -r backend/ml/requirements.txt
-php -S localhost:5000 -t backend/public backend/public/index.php
-# Windows: set PYTHON_BIN=python  before the php command
+# terminal 1: Flask ML service on port 8000
+pip install -r ml-service/requirements.txt
+cd ml-service && python app.py
 
-# terminal 2: Angular on port 4200 (calls the API on port 5000, so CORS is used)
+# terminal 2: PHP API on port 5000 (calls Flask on localhost:8000)
+php -S localhost:5000 -t backend/public backend/public/index.php
+
+# terminal 3: Angular on port 4200 (calls the API on port 5000, so CORS is used)
 cd frontend && npm ci && npm start
 ```
 
@@ -111,13 +120,13 @@ cd frontend && npm ci && npm start
 
 ```bash
 php backend/tests/php/run_tests.php                 # PHP unit tests
-RUN_MODEL_TESTS=1 php backend/tests/php/run_tests.php   # + real predictions through Python
-python -m pytest -q backend/tests/python ml/test_novelty_features.py
+RUN_MODEL_TESTS=1 php backend/tests/php/run_tests.php   # + real predictions (Flask must be running)
+python -m pytest -q ml-service/tests ml/test_novelty_features.py
 ```
 
 ## Ansible
 
-Inventory `ansible/inventory.ini` lists the two running containers; Ansible reaches them through the
+Inventory `ansible/inventory.ini` lists the three running containers; Ansible reaches them through the
 Docker API, so no SSH is needed. `install_monitoring.yml` installs `curl`, `htop` and `lsof` only
 where missing and verifies them; a second run reports `changed=0`.
 
@@ -145,9 +154,10 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock phishguard-ansible
 
 | Workflow | Trigger | What it checks |
 | --- | --- | --- |
-| Backend CI | changes in `backend/`, `ml/` | PHP lint + unit tests, Python model tests, PHP->Python predictions, backend image builds and answers |
+| Backend CI | changes in `backend/` | PHP lint + unit tests, PHP calling a real Flask service, backend image builds and answers |
+| ML Service CI | changes in `ml-service/`, `ml/` | pytest (Flask routes, model, features), ML image builds and predicts |
 | Frontend CI | changes in `frontend/` | Angular production build, Nginx image builds, Nginx config valid |
-| Integration E2E | every push / PR to `main` | both containers up, exactly two running, browser path Nginx->PHP->model, REST + CORS, Ansible twice (idempotent) |
+| Integration E2E | every push / PR to `main` | all three containers up, exactly three running, browser path Nginx->PHP->Flask, REST + CORS, Ansible twice (idempotent) |
 | CD - GitHub Pages | push to `main` | publishes the dashboard (results only; the live checker needs the backend) |
 | CD - AWS EC2 | after a green Integration E2E on `main` | SSH to EC2, `git pull`, `docker compose up -d --build` |
 
@@ -159,7 +169,7 @@ pip install -r ml/requirements.txt
 python ml/run_experiments.py      # standard benchmark, 4 models, 29 features
 python ml/robustness.py           # shortcut audit + robustness benchmark (D0-D4)
 python ml/extended.py             # PhiUSIIL, D5/D6, SHAP, seeds, Wilcoxon (needs PhiUSIIL csv in data/)
-python ml/export_model.py         # exports the D6 model into backend/ml/model/
+python ml/export_model.py         # exports the D6 model into ml-service/model/
 ```
 
 ## Main novelty: shortcut audit and robustness

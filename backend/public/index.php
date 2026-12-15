@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /**
  * PhishGuard REST API (PHP).
+ * Model work is done by the Flask ML service (container "ml"), see src/Inference.php.
  *
  *   GET  /                      welcome message
  *   GET  /api/health            service status
@@ -33,15 +34,16 @@ if ($method === 'GET' && $path === '/') {
 }
 
 if ($method === 'GET' && $path === '/api/health') {
-    $model = is_file(Inference::mlDir() . '/model/model.json');
-    Http::json(['status' => $model ? 'ok' : 'degraded', 'backend' => 'php',
-                'php_version' => PHP_VERSION, 'model_loaded' => $model], $model ? 200 : 503);
+    // PHP itself is healthy; ml_service shows whether the Flask model service answers.
+    Http::json(['status' => 'ok', 'backend' => 'php', 'php_version' => PHP_VERSION,
+                'ml_service' => Inference::serviceUp() ? 'up' : 'down']);
     exit;
 }
 
 if ($method === 'GET' && $path === '/api/model') {
     $info = Inference::modelInfo();
-    $info ? Http::json($info) : Http::json(['error' => 'Model metadata not found'], 500);
+    $info ? Http::json($info + ['served_by' => 'php', 'model_service' => 'flask'])
+          : Http::json(['error' => 'ML service (Flask) is not reachable'], 502);
     exit;
 }
 
@@ -61,11 +63,7 @@ if ($method === 'POST' && $path === '/api/predict') {
         exit;
     }
     [$code, $result] = Inference::predict($body['url']);
-    if ($code !== 0) {
-        Http::json($result + ['error' => 'Prediction failed'], $code === 2 ? 400 : 500);
-        exit;
-    }
-    Http::json($result + ['served_by' => 'php']);
+    Http::json($code === 200 ? $result + ['served_by' => 'php'] : $result, $code);
     exit;
 }
 
