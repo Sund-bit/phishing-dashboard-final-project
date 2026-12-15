@@ -613,65 +613,72 @@ certificate or registration information, or domain age.
   arr/.style={-{Stealth[length=1.6mm]}, black!70}]
 \node[box, text width=1.3cm] (br) {Browser};
 \node[box, right=0.5cm of br, text width=2.5cm] (fe) {\textbf{frontend}\\Nginx + Angular build\\(port 4200)};
-\node[hl, right=0.5cm of fe, text width=2.9cm] (be) {\textbf{backend}\\PHP REST API (Apache)\\+ Python D6 model\\(port 5000)};
+\node[box, right=0.5cm of fe, text width=2.2cm] (be) {\textbf{backend}\\PHP REST API\\(Apache, port 5000)};
+\node[hl, right=0.5cm of be, text width=2.3cm] (ml) {\textbf{ml}\\Flask + D6 XGBoost\\(port 8000)};
 \draw[arr] (br) -- node[above, font=\tiny]{HTTP} (fe);
 \draw[arr] (fe) -- node[above, font=\tiny]{/api/*} (be);
-\node[draw=black!40, dashed, rounded corners=3pt, fit=(fe)(be), inner sep=4pt] (dc) {};
-\node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 2 containers};
+\draw[arr] (be) -- node[above, font=\tiny]{/predict} (ml);
+\node[draw=black!40, dashed, rounded corners=3pt, fit=(fe)(be)(ml), inner sep=4pt] (dc) {};
+\node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 3 containers};
 \node[box, below=1.0cm of br, text width=1.3cm] (gh) {GitHub\\(main, dev)};
-\node[box, right=0.5cm of gh, text width=2.5cm] (ci) {CI: backend-ci,\\frontend-ci,\\integration-e2e (gate)};
+\node[box, right=0.5cm of gh, text width=2.5cm] (ci) {CI: backend-ci,\\ml-service-ci, frontend-ci,\\integration-e2e (gate)};
 \node[box, right=0.5cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\AWS EC2 via SSH or\\Ansible playbook};
 \draw[arr] (gh) -- node[above, font=\tiny]{push} (ci);
 \draw[arr] (ci) -- node[above, font=\tiny]{pass} (cd);
 \end{tikzpicture}}
-\caption{Released application and pipeline. Only two containers run; the PHP API calls the Python model inside the backend container. The E2E workflow is the quality gate before deployment.}
+\caption{Released application and pipeline. Three containers run: Nginx serves the dashboard, PHP owns the REST API, and a Flask service runs the model. The E2E workflow is the quality gate before deployment.}
 \label{fig:deploy}
 \end{figure}
 
 The method is released as a full-stack application with an automated pipeline, so that the results can
 be re-run and the model can be inspected on single URLs (Fig.~\ref{fig:deploy}).
 
-\textbf{Architecture.} The system runs as two containers~\cite{merkel2014docker,boettiger2015docker}.
+\textbf{Architecture.} The system runs as three containers~\cite{merkel2014docker,boettiger2015docker}.
 The \emph{frontend} container serves the Angular~22 dashboard with Nginx and forwards every
 \texttt{/api/} request to the backend, so the browser talks to a single origin. The \emph{backend}
 container runs a PHP~8.3 REST API on Apache with five JSON routes (\texttt{/api/health},
 \texttt{/api/model}, \texttt{/api/results/}\emph{name}, \texttt{/api/predict} and a welcome route). For a
-prediction, PHP validates the input and passes the URL as JSON to a Python script in the same container,
-which computes the 45 features of the experiments, applies the exported D6 model (XGBoost, seed 42) at
+prediction, PHP validates the input and sends the URL as JSON over HTTP to the \emph{ml} container, a
+Flask service run by gunicorn, which computes the 45 features of the experiments, applies the exported D6 model (XGBoost, seed 42) at
 its 1\% false-alarm threshold and returns the label, probability, SDRS, fired indicators and five largest
 TreeSHAP contributions~\cite{lundberg2020local}. In development the dashboard calls the API on another
-port, and the API's CORS rules admit only the dashboard's origin.
+port, and the API's CORS rules admit only the dashboard's origin. The model service is reached only by
+PHP inside the Docker network, so it needs no CORS rules, and if it is down the API answers with HTTP 502
+instead of failing silently.
 
-\textbf{Containers.} Both images use multi-stage builds. The frontend compiles Angular in a Node stage and
-copies only the static output into an Nginx stage; the backend creates the Python environment with pinned
-packages in a build stage and copies it into the PHP runtime stage. Each service has a
+\textbf{Containers.} All three images use multi-stage builds. The frontend compiles Angular in a Node stage
+and copies only the static output into an Nginx stage; the backend lints and unit-tests the PHP code in a
+command-line stage and copies only the checked code into the Apache stage; the model service creates the
+Python environment with pinned packages in a build stage and copies it into a slim runtime stage. Each service has a
 \texttt{.dockerignore}, so datasets, \texttt{node\_modules}, virtual environments and secrets never
-enter an image. One command, \texttt{docker compose up --build}, starts both containers, and the
-frontend starts only after the backend health check succeeds. Settings come from an \texttt{.env}
+enter an image. One command, \texttt{docker compose up --build}, starts all three containers in order:
+the backend waits for the model service's health check and the frontend for the backend's. Settings come from an \texttt{.env}
 file whose template, \texttt{.env.example}, is versioned.
 
-\textbf{Continuous integration and delivery.} Three GitHub Actions workflows report failures
-independently. \emph{Backend CI} lints all PHP files, runs PHP and Python unit tests (input validation,
-model metadata, CORS, the feature rules and real predictions) and builds and starts the backend image.
+\textbf{Continuous integration and delivery.} Four GitHub Actions workflows report failures
+independently. \emph{Backend CI} lints all PHP files, runs the PHP unit tests (input validation, CORS,
+behaviour when the model service is down), runs them again against a live Flask service for real
+predictions, and builds and starts the backend image. \emph{ML Service CI} tests the Flask routes, the
+model and the feature rules with pytest and builds an image that must return a correct prediction.
 \emph{Frontend CI} builds the Angular application and the Nginx image and validates its configuration.
-\emph{Integration E2E}, the quality gate, starts both containers, checks that exactly two are running,
-sends a known phishing URL, a legitimate URL and an invalid request through Nginx to the PHP API, checks
+\emph{Integration E2E}, the quality gate, starts all three containers, checks that exactly three are running,
+sends a known phishing URL, a legitimate URL and an invalid request through Nginx and PHP to Flask, checks
 the REST and CORS behaviour, and runs an Ansible playbook twice against the running containers. Two
 delivery workflows follow: one publishes the dashboard on GitHub Pages, and one deploys to an AWS EC2
 instance over SSH after the quality gate passes, when the server address and key are configured.
 
-\textbf{Configuration management.} An Ansible inventory lists the two containers, which Ansible reaches
+\textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches
 through the Docker API. The playbook \texttt{install\_monitoring.yml} installs monitoring tools
 (\texttt{curl}, \texttt{htop}, \texttt{lsof}) only where they are missing and verifies that each runs;
 a second run reports no changes, which the E2E workflow checks. A second playbook prepares an Ubuntu EC2
-instance (Docker, Docker Compose, Git), fetches the code and starts the two containers on port 80.
+instance (Docker, Docker Compose, Git), fetches the code and starts the three containers, with the dashboard on port 80.
 
 \textbf{Verification.} All 29 feature columns were recomputed from the raw URLs of the 100,872 LegitPhish
 rows and matched the stored values with no difference; ten simple features were also re-implemented
 independently and matched. Re-running seed 42 reproduced the stored metrics of D0 and D6 (XGBoost and
 LightGBM) to three decimals, and the exported model gives the reported seed-42 values (RBA 90.75\%, clean
 F1 99.55\%). Its probabilities on 3,000 URLs are identical under the XGBoost version used for training
-and the one installed in the backend image.
+and the one installed in the model-service image.
 
 \textbf{Scope.} Passing workflows show that the images build and that the system answers the tested
 requests. They are not evidence of accuracy beyond Section~\ref{sec:results}, and the Apache and Nginx

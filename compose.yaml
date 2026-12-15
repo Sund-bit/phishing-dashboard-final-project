@@ -1,10 +1,27 @@
-# PhishGuard: two containers.
+# PhishGuard: three containers.
 #   frontend  Angular app served by Nginx; forwards /api/* to the backend
-#   backend   PHP REST API (Apache) + the Python model it calls
+#   backend   PHP REST API (Apache): routing, validation, CORS, research tables
+#   ml        Flask ML service: runs the proposed XGBoost phishing model
+# Request path: browser -> frontend (Nginx) -> backend (PHP) -> ml (Flask)
 # Start everything:  docker compose up --build      Open: http://localhost:4200
 name: phishguard
 
 services:
+  ml:
+    build:
+      context: ./ml-service
+      target: runtime
+    container_name: phishguard-ml
+    ports:
+      - "${ML_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -13,13 +30,17 @@ services:
     ports:
       - "${BACKEND_PORT:-5000}:80"
     environment:
+      ML_SERVICE_URL: http://ml:8000
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}"
+    depends_on:
+      ml:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost/api/health') === false ? 1 : 0);"]
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 20s
+      start_period: 10s
     restart: unless-stopped
 
   frontend:

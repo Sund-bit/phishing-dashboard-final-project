@@ -28,17 +28,18 @@
     </section>
 
 
-    <!-- Live checker: Angular -> PHP REST API -->
+    <!-- Live checker: Angular -> PHP REST API -> Flask ML service -->
     <section class="section checker">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">LIVE DEMO / ANGULAR &rarr; PHP REST API</p>
+          <p class="eyebrow">LIVE DEMO / ANGULAR &rarr; PHP REST API &rarr; FLASK ML SERVICE</p>
           <h2>Check a URL with the proposed model</h2>
         </div>
         <p class="source">POST /api/predict (PHP)</p>
       </div>
       <p class="checker-note">The proposed model (mixed format-randomised training + 29 suspicious-domain
-        features, XGBoost) runs behind the PHP REST API. The page sends the URL as JSON and shows the reply.</p>
+        features, XGBoost) runs in the Flask ML service. The page sends the URL as JSON to the PHP REST API,
+        PHP asks the Flask service for the prediction and sends the reply back.</p>
       <form class="checker-form" (ngSubmit)="checkWithBackend()">
         <label for="url-input" class="sr-only">URL to check</label>
         <input id="url-input" name="url" [(ngModel)]="checkUrl" placeholder="https://example.com/login"

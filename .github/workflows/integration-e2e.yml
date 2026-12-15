@@ -1,7 +1,7 @@
 name: Integration E2E
 
-# Quality gate: builds both containers, tests the full path
-# browser -> Nginx (frontend) -> PHP API (backend) -> Python model,
+# Quality gate: builds all three containers, tests the full path
+# browser -> Nginx (frontend) -> PHP API (backend) -> Flask ML service (ml),
 # then runs the Ansible monitoring playbook against the running containers.
 on:
   push:
@@ -12,7 +12,7 @@ on:
 
 jobs:
   e2e:
-    name: Two-container end-to-end test
+    name: Three-container end-to-end test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,18 +20,18 @@ jobs:
       - name: Environment file from the example
         run: cp .env.example .env
 
-      - name: Build and start both containers
+      - name: Build and start all three containers
         run: docker compose up -d --build --wait --wait-timeout 300
 
-      - name: Exactly two containers are running
+      - name: Exactly three containers are running
         run: |
           docker compose ps
-          test "$(docker compose ps --status running -q | wc -l)" -eq 2
+          test "$(docker compose ps --status running -q | wc -l)" -eq 3
 
       - name: End to end through the frontend
         run: |
           curl -sf http://localhost:4200/ | grep -q "<app-root"
-          curl -sf http://localhost:4200/api/health | grep -q '"status":"ok"'
+          curl -sf http://localhost:4200/api/health | grep -q '"ml_service":"up"'
           curl -sf -X POST http://localhost:4200/api/predict -H "Content-Type: application/json" \
                -d '{"url": "http://192.168.4.2:8080/paypal/login.php"}' | grep -q '"prediction":"phishing"'
           curl -sf -X POST http://localhost:4200/api/predict -H "Content-Type: application/json" \
@@ -39,6 +39,12 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:4200/api/predict \
                  -H "Content-Type: application/json" -d '{}')
           test "$code" = "400"
+
+      - name: Flask ML service answers on its own port
+        run: |
+          curl -sf http://localhost:8000/health | grep -q '"service":"flask"'
+          curl -sf -X POST http://localhost:8000/predict -H "Content-Type: application/json" \
+               -d '{"url": "http://192.168.4.2:8080/paypal/login.php"}' | grep -q '"model_service":"flask"'
 
       - name: REST API and CORS on the backend port
         run: |
@@ -62,7 +68,7 @@ jobs:
         working-directory: ansible
         run: |
           ansible-playbook -i inventory.ini install_monitoring.yml | tee second_run.txt
-          grep -E "phishguard-(frontend|backend).*changed=0.*failed=0" second_run.txt | wc -l | grep -qx 2
+          grep -E "phishguard-(frontend|backend|ml).*changed=0.*failed=0" second_run.txt | wc -l | grep -qx 3
 
       - name: Container logs
         if: always()

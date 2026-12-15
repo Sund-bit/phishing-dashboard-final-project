@@ -1,9 +1,11 @@
 """
-Inference script called by the PHP API (backend/src/Inference.php).
+Prediction code of the Flask ML service (used by app.py).
 
-Reads one JSON object from stdin:   {"url": "http://example.com/login"}
-Writes one JSON object to stdout:   prediction, probability, threshold, SDRS score,
-                                    suspicious-domain indicators and top-5 TreeSHAP reasons.
+predict(url, booster) returns: prediction, probability, threshold, SDRS score,
+suspicious-domain indicators and top-5 TreeSHAP reasons.
+
+It can also be run on its own for a quick check:
+    echo '{"url": "http://example.com/login"}' | python predict.py
 
 Model: proposed D6 (mixed format-randomised training + 29 suspicious-domain features, XGBoost),
 exported by ml/export_model.py. Exit code 0 = success, 2 = bad input, 1 = internal error.
