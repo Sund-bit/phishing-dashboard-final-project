@@ -1,0 +1,73 @@
+name: Integration E2E
+
+# Quality gate: builds both containers, tests the full path
+# browser -> Nginx (frontend) -> PHP API (backend) -> Python model,
+# then runs the Ansible monitoring playbook against the running containers.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    name: Two-container end-to-end test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Environment file from the example
+        run: cp .env.example .env
+
+      - name: Build and start both containers
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Exactly two containers are running
+        run: |
+          docker compose ps
+          test "$(docker compose ps --status running -q | wc -l)" -eq 2
+
+      - name: End to end through the frontend
+        run: |
+          curl -sf http://localhost:4200/ | grep -q "<app-root"
+          curl -sf http://localhost:4200/api/health | grep -q '"status":"ok"'
+          curl -sf -X POST http://localhost:4200/api/predict -H "Content-Type: application/json" \
+               -d '{"url": "http://192.168.4.2:8080/paypal/login.php"}' | grep -q '"prediction":"phishing"'
+          curl -sf -X POST http://localhost:4200/api/predict -H "Content-Type: application/json" \
+               -d '{"url": "https://www.wikipedia.org"}' | grep -q '"prediction":"legitimate"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:4200/api/predict \
+                 -H "Content-Type: application/json" -d '{}')
+          test "$code" = "400"
+
+      - name: REST API and CORS on the backend port
+        run: |
+          curl -sf http://localhost:5000/api/model | grep -q '"n_features":45'
+          curl -sf http://localhost:5000/api/results/baseline | grep -q '"Random Forest"'
+          curl -s -i -X OPTIONS http://localhost:5000/api/predict -H "Origin: http://localhost:4200" \
+            | grep -qi "access-control-allow-origin: http://localhost:4200"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ansible
+        run: pip install -r ansible/requirements.txt
+
+      - name: Ansible monitoring, run 1 (installs)
+        working-directory: ansible
+        run: ansible-playbook -i inventory.ini install_monitoring.yml
+
+      - name: Ansible monitoring, run 2 (must change nothing)
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventory.ini install_monitoring.yml | tee second_run.txt
+          grep -E "phishguard-(frontend|backend).*changed=0.*failed=0" second_run.txt | wc -l | grep -qx 2
+
+      - name: Container logs
+        if: always()
+        run: docker compose logs --tail 80
+
+      - name: Stop
+        if: always()
+        run: docker compose down

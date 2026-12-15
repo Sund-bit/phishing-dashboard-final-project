@@ -58,7 +58,7 @@ from novelty_features import (FEATURE_FAMILIES, NOVEL_FEATURES,
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "LegitPhish_url_features.csv"
-OUT = ROOT / "public" / "research-data"
+OUT = ROOT / "frontend" / "public" / "research-data"
 FIG = OUT / "figures"
 SEED = 42
 TEST_SIZE = 0.20

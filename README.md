@@ -23,41 +23,144 @@ robustness against evasion as future work.
      interpretable risk score (SDRS), validated on a second dataset (PhiUSIIL), with a character-level
      CNN and with significance tests
 
+## Capstone pipeline at a glance
+
+| Step | What is in this repository |
+| --- | --- |
+| 1. Research and dataset | `data/` (LegitPhish), `ml/` experiments, `paper/` |
+| 2. Multi-tech stack | **PHP REST API** (`backend/`), **Angular** UI (`frontend/`), CORS for local development |
+| 3. Git and GitHub | `main` + `dev` branches, `.gitignore`, `.env.example` |
+| 4. Decoupled CI | `backend-ci.yml`, `frontend-ci.yml`, `integration-e2e.yml` (quality gate) |
+| 5. Docker | multi-stage `backend/Dockerfile` and `frontend/Dockerfile`, `.dockerignore` in each, one `compose.yaml` |
+| 6. AWS EC2 | `deploy-ec2.yml` (CD over SSH), `ansible/setup_ec2.yml`, `deploy/ec2-setup.sh` |
+| 7. Ansible | `ansible/inventory.ini` (the two containers), `ansible/install_monitoring.yml` (idempotent) |
+| 8. Paper | `paper/main.tex` (Elsevier format, DevOps section) + `paper/Phishing_paper.pdf` |
+
+## Architecture: two containers
+
+```
+Browser ──► frontend container (Nginx + Angular build, port 4200)
+                 │  /api/*
+                 ▼
+            backend container (PHP 8.3 REST API on Apache, port 5000)
+                 │  JSON on stdin/stdout
+                 ▼
+            Python model inside the same container (D6 XGBoost, 45 features)
+```
+
+| Route (PHP) | Method | Returns |
+| --- | --- | --- |
+| `/api/health` | GET | status, PHP version, model present |
+| `/api/model` | GET | model, threshold (1% false alarms), test metrics |
+| `/api/results/baseline` | GET | 4 models on the standard 80/20 benchmark |
+| `/api/results/robustness` | GET | D0-D6 robustness results (mean of 3 seeds) |
+| `/api/predict` | POST | `{"url": "..."}` -> phishing/legitimate, probability, SDRS, reasons |
+
 ## Project structure
 
 ```
-data/LegitPhish_url_features.csv     raw dataset (101,219 URLs, 16 numeric features + URL + label)
-ml/novelty_features.py               the 29 novel features + SDRS score + domain grouping
-ml/run_experiments.py                standard benchmark E1-E9 (edit PAPER_MODELS / NEW_MODELS at the top)
-ml/robustness.py                     main novelty R1-R3: shortcut audit, robustness benchmark, defences
-ml/requirements.txt                  Python dependencies
-public/research-data/                all results (CSV / JSON) + figures/ (PNG, 200 dpi, for the paper)
-src/app/                             Angular dashboard that reads public/research-data/
-.github/workflows/deploy.yml         builds the dashboard and deploys it to GitHub Pages
+backend/                     PHP REST API + model  (container 1)
+  public/index.php           router: all /api routes
+  src/                       Http (JSON, CORS), Validator, Inference (calls Python), Results (CSV -> JSON)
+  ml/predict.py              Python model: JSON in, JSON out
+  ml/features.py, ml/novelty_features.py, ml/model/   45 features + exported D6 XGBoost
+  apache/api.conf            Apache site (FallbackResource -> index.php)
+  tests/php/run_tests.php    PHP unit tests      tests/python/   model tests
+  Dockerfile                 multi-stage: Python build stage -> PHP/Apache runtime
+frontend/                    Angular dashboard  (container 2)
+  src/environments/          apiBase: '' in Docker (Nginx proxy), localhost:5000 with npm start
+  nginx.conf                 serves the app, forwards /api/* to the backend
+  Dockerfile                 multi-stage: Node build -> Nginx runtime
+compose.yaml                 the two services, ports, health check
+.env.example                 settings template (copy to .env)
+ansible/                     inventory.ini, install_monitoring.yml, setup_ec2.yml, Dockerfile (Windows)
+deploy/ec2-setup.sh          manual EC2 setup script
+.github/workflows/           backend-ci, frontend-ci, integration-e2e, deploy-pages, deploy-ec2
+ml/                          research code (features, experiments, export_model.py)
+paper/                       LaTeX source and PDF
+data/                        LegitPhish dataset
 ```
 
-## Running the experiments
+## Run it
+
+**Docker (one command):**
 
 ```bash
-python -m venv .venv
-# Windows:  .venv\Scripts\activate        macOS/Linux:  source .venv/bin/activate
+docker compose up --build        # first time 5-10 minutes
+# Dashboard: http://localhost:4200      PHP API: http://localhost:5000/api/health
+docker compose ps                # two containers: phishguard-frontend, phishguard-backend
+docker compose down
+```
+
+Open `http://localhost:4200`, not the `172.x.x.x` address printed in the logs: that address is
+inside Docker's network and is not reachable from the browser.
+
+**Without Docker (two terminals):**
+
+```bash
+# terminal 1: PHP API on port 5000 (needs PHP 8.3 and Python with backend/ml/requirements.txt)
+pip install -r backend/ml/requirements.txt
+php -S localhost:5000 -t backend/public backend/public/index.php
+# Windows: set PYTHON_BIN=python  before the php command
+
+# terminal 2: Angular on port 4200 (calls the API on port 5000, so CORS is used)
+cd frontend && npm ci && npm start
+```
+
+**Tests:**
+
+```bash
+php backend/tests/php/run_tests.php                 # PHP unit tests
+RUN_MODEL_TESTS=1 php backend/tests/php/run_tests.php   # + real predictions through Python
+python -m pytest -q backend/tests/python ml/test_novelty_features.py
+```
+
+## Ansible
+
+Inventory `ansible/inventory.ini` lists the two running containers; Ansible reaches them through the
+Docker API, so no SSH is needed. `install_monitoring.yml` installs `curl`, `htop` and `lsof` only
+where missing and verifies them; a second run reports `changed=0`.
+
+```bash
+# Linux / WSL / EC2
+pip install -r ansible/requirements.txt
+cd ansible && ansible-playbook -i inventory.ini install_monitoring.yml
+
+# Windows (Ansible runs in a throw-away container, removed after the run)
+docker build -t phishguard-ansible ansible
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock phishguard-ansible
+```
+
+## AWS EC2 deployment
+
+1. Launch Ubuntu 24.04 (t3.small or larger), security group inbound: TCP 22 (your IP), TCP 80 (anywhere).
+2. Either run `deploy/ec2-setup.sh` on the instance, or from your machine:
+   `cp ansible/inventory_ec2.ini.example ansible/inventory_ec2.ini` (put the public IP and key), then
+   `cd ansible && ansible-playbook -i inventory_ec2.ini setup_ec2.yml`.
+3. Open `http://<EC2 public IP>/`.
+4. Automatic redeploys: add repository variable `EC2_HOST` (and optionally `EC2_USER`) and secret
+   `EC2_SSH_KEY`; `deploy-ec2.yml` then redeploys after every green Integration E2E run on `main`.
+
+## CI/CD
+
+| Workflow | Trigger | What it checks |
+| --- | --- | --- |
+| Backend CI | changes in `backend/`, `ml/` | PHP lint + unit tests, Python model tests, PHP->Python predictions, backend image builds and answers |
+| Frontend CI | changes in `frontend/` | Angular production build, Nginx image builds, Nginx config valid |
+| Integration E2E | every push / PR to `main` | both containers up, exactly two running, browser path Nginx->PHP->model, REST + CORS, Ansible twice (idempotent) |
+| CD - GitHub Pages | push to `main` | publishes the dashboard (results only; the live checker needs the backend) |
+| CD - AWS EC2 | after a green Integration E2E on `main` | SSH to EC2, `git pull`, `docker compose up -d --build` |
+
+## Research experiments
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r ml/requirements.txt
-
-python ml/run_experiments.py --fast      # quick test on a 20 % sample (~2 min)
-python ml/run_experiments.py             # full run (~25 min), writes public/research-data/
-python ml/run_experiments.py --only-ip-free   # only the IP-free benchmark (E9)
-python ml/robustness.py --fast           # main novelty, quick test (~5 min)
-python ml/robustness.py                  # main novelty, full run (~25 min)
+python ml/run_experiments.py      # standard benchmark, 4 models, 29 features
+python ml/robustness.py           # shortcut audit + robustness benchmark (D0-D4)
+python ml/extended.py             # PhiUSIIL, D5/D6, SHAP, seeds, Wilcoxon (needs PhiUSIIL csv in data/)
+python ml/export_model.py         # exports the D6 model into backend/ml/model/
 ```
-
-## Running the dashboard locally
-
-```bash
-npm ci
-npm start            # http://localhost:4200
-```
-
----
 
 ## Main novelty: shortcut audit and robustness
 
@@ -142,7 +245,7 @@ RBA = robust balanced accuracy = mean of (average detection under attack, 100 �
 6. Fully disguised phishing (P5) is still the hardest case (29–43 % detection at a 1 % false-alarm
    budget). A lexical URL alone cannot settle it; it needs page content, domain age or reputation (future work).
 
-Figure for the paper: `public/research-data/figures/robustness_heatmap.png`.
+Figure for the paper: `frontend/public/research-data/figures/robustness_heatmap.png`.
 
 ## Extended validation for publication (`ml/extended.py`, `ml/char_cnn.py`)
 

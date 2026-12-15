@@ -1,0 +1,33 @@
+name: CD - Deploy to AWS EC2
+
+# Runs only after "Integration E2E" passed on main (or by hand), and only when the
+# repository variable EC2_HOST and the secret EC2_SSH_KEY are set
+# (Settings > Secrets and variables > Actions).
+on:
+  workflow_run:
+    workflows: ["Integration E2E"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Pull and restart on EC2
+    if: ${{ vars.EC2_HOST != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ vars.EC2_HOST }}
+          username: ${{ vars.EC2_USER || 'ubuntu' }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            APP=/opt/phishguard
+            if [ ! -d "$APP/.git" ]; then sudo git clone https://github.com/${{ github.repository }}.git "$APP"; fi
+            cd "$APP"
+            sudo git pull --ff-only
+            [ -f .env ] || sudo cp .env.example .env
+            sudo docker compose up -d --build
+            sudo docker compose ps

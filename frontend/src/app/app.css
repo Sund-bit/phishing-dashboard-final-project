@@ -677,3 +677,38 @@ table.heat th { white-space: normal; min-width: 90px; }
 .shap-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 10px 0; font-size: 12px; }
 .shap-row .progress { grid-column: 1 / -1; }
 .small-h { font-size: 14px; line-height: 1.35; }
+
+/* ---- live checker (Angular -> Flask) ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.checker-note { color: #8f9fbb; font-size: 13px; line-height: 1.5; margin: 6px 0 12px; }
+.checker-form { display: flex; gap: 10px; margin: 10px 0 12px; }
+.checker-form input {
+  flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid #34415e; border-radius: 10px;
+  background: #0f1729; color: #edf2ff; font: 14px ui-monospace, Consolas, monospace;
+}
+.checker-form input:focus { outline: 2px solid #a7f3d0; outline-offset: 1px; }
+.checker-form button {
+  padding: 12px 20px; border: 0; border-radius: 10px; background: #a7f3d0; color: #0c302b;
+  font: inherit; font-weight: 800; cursor: pointer;
+}
+.checker-form button:disabled { opacity: .6; cursor: wait; }
+.examples button { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.verdict {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; margin-top: 16px;
+  padding: 18px 20px; border: 1px solid #1f6f4f; border-radius: 13px; background: #0f2a20;
+}
+.verdict.is-phish { border-color: #8a2f3a; background: #2a1218; }
+.verdict-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.verdict-main .url-cell { word-break: break-all; }
+.verdict-label { font-size: 26px; font-weight: 900; color: #a7f3d0; }
+.verdict.is-phish .verdict-label { color: #fca5a5; }
+.verdict-stats { display: flex; gap: 14px; flex-wrap: wrap; }
+.verdict-stats article { padding: 10px 14px; border: 1px solid #2a3651; border-radius: 10px; background: #0b1020aa; }
+.verdict-stats span { display: block; color: #8f9fbb; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+.verdict-stats strong { display: block; font-size: 22px; margin: 4px 0; }
+.verdict-stats small { color: #8f9fbb; font-size: 11px; }
+.checker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 16px; }
+@media (max-width: 800px) { .checker-grid { grid-template-columns: 1fr; } .checker-form { flex-direction: column; } }
+.indicator-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; font-size: 13px; }
+.progress span.reason-bar { background: #fca5a5; }
+.progress span.reason-bar.neg { background: #6ee7b7; }

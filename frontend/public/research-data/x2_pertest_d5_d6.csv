@@ -1,0 +1,89 @@
+Model,Defence,Test,Kind,Rate
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P0 Clean phishing,Detection rate,99.55784227027897
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P1 Free HTTPS,Detection rate,99.47744995578422
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P2 Domain instead of IP,Detection rate,96.88077819760431
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P3 Clean landing path,Detection rate,97.86156443444007
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,96.80038588310957
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,38.45968325428089
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.8560727661851256
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L1 Inner page,False-alarm rate,0.8694489031567684
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,19.489031567683256
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L3 Without www,False-alarm rate,16.920813269127876
+Random Forest,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,1.177100053504548
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P0 Clean phishing,Detection rate,99.5176461130316
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P1 Free HTTPS,Detection rate,99.53372457593053
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P2 Domain instead of IP,Detection rate,97.86156443444007
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P3 Clean landing path,Detection rate,96.63156202267064
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,97.60430902805692
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,38.12203553340301
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L0 Clean legitimate,False-alarm rate,1.043338683788122
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L1 Inner page,False-alarm rate,2.474585339753879
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,6.875334403424291
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L3 Without www,False-alarm rate,12.118780096308186
+Gradient Boosting,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,3.705189941144997
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P0 Clean phishing,Detection rate,99.76686228796527
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P1 Free HTTPS,Detection rate,99.74274459361685
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P2 Domain instead of IP,Detection rate,98.80215451402846
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P3 Clean landing path,Detection rate,98.6976445051853
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,98.53685987619583
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,39.641450277353485
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.9630818619582664
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L1 Inner page,False-alarm rate,1.2974852862493311
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,34.61744248261102
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L3 Without www,False-alarm rate,38.84430176565008
+XGBoost,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,2.0465489566613164
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P0 Clean phishing,Detection rate,99.78294075086421
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P1 Free HTTPS,Detection rate,99.77490151941475
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P2 Domain instead of IP,Detection rate,98.95489991156845
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P3 Clean landing path,Detection rate,98.89862529142214
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,98.6976445051853
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,41.112629632607124
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.9898341359015517
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L1 Inner page,False-alarm rate,1.5516318887105405
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,43.3119315141787
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L3 Without www,False-alarm rate,50.10700909577314
+LightGBM,D5 Mixed FRT (clean + 1 copy) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,3.063135366506153
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P0 Clean phishing,Detection rate,99.28450840099686
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P1 Free HTTPS,Detection rate,99.19607685505267
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P2 Domain instead of IP,Detection rate,95.46587346249699
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P3 Clean landing path,Detection rate,97.5801913337085
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,95.16842189886647
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,37.82458396977249
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.8426966292134831
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L1 Inner page,False-alarm rate,0.22739432851792402
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,7.918673087212413
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L3 Without www,False-alarm rate,7.463884430176565
+Random Forest,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,0.17388978063135366
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P0 Clean phishing,Detection rate,99.04333145751266
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P1 Free HTTPS,Detection rate,99.06744915186108
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P2 Domain instead of IP,Detection rate,96.42254200498432
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P3 Clean landing path,Detection rate,96.06077658975802
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,96.35018892193906
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,39.167135621834554
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.9898341359015517
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L1 Inner page,False-alarm rate,1.3643659711075442
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,4.293739967897271
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L3 Without www,False-alarm rate,4.186730872124131
+Gradient Boosting,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,1.8994114499732477
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P0 Clean phishing,Detection rate,99.6382345847737
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P1 Free HTTPS,Detection rate,99.59803842752632
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P2 Domain instead of IP,Detection rate,98.35195755285795
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P3 Clean landing path,Detection rate,97.49175978776428
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,98.01430983198006
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,41.25733579869764
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L0 Clean legitimate,False-alarm rate,0.9095773140716961
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L1 Inner page,False-alarm rate,1.0032102728731942
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,8.105939004815408
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L3 Without www,False-alarm rate,11.436597110754414
+XGBoost,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,1.2172284644194757
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P0 Clean phishing,Detection rate,99.67843074202106
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P1 Free HTTPS,Detection rate,99.6382345847737
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P2 Domain instead of IP,Detection rate,98.38411447865583
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P3 Clean landing path,Detection rate,97.74097596269796
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P4 HTTPS + domain + www,Detection rate,98.23940831256533
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,P5 Full mimicry (P4 + clean path),Detection rate,41.611061982474475
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L0 Clean legitimate,False-alarm rate,1.0299625468164793
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L1 Inner page,False-alarm rate,0.8560727661851256
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L2 HTTP (no TLS),False-alarm rate,12.252541466024612
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L3 Without www,False-alarm rate,12.34617442482611
+LightGBM,D6 Proposed: mixed FRT (clean + 2 copies) + suspicious-domain,L4 Inner page over HTTP,False-alarm rate,1.177100053504548

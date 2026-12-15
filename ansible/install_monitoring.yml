@@ -1,0 +1,53 @@
+---
+# Installs basic monitoring tools in every container and verifies them.
+# Idempotent: a package is installed only when it is missing, so a second run reports changed=0.
+#   ansible-playbook -i inventory.ini install_monitoring.yml
+- name: Install and verify monitoring tools in the PhishGuard containers
+  hosts: containers
+  gather_facts: false          # the containers have no Python for fact gathering; raw is used
+  vars:
+    # same package names in Alpine (apk) and Debian (apt)
+    monitoring_packages:
+      - curl                   # HTTP checks
+      - htop                   # interactive process viewer
+      - lsof                   # open files and listening ports
+    verify_commands:
+      curl: "curl --version | head -n 1"
+      htop: "htop --version | head -n 1"
+      lsof: "command -v lsof && echo 'lsof ready'"
+
+  tasks:
+    - name: Install monitoring package only if it is missing
+      ansible.builtin.raw: >-
+        {% if pkg_manager == 'apk' %}
+        if apk info -e {{ item }} >/dev/null 2>&1; then echo PRESENT;
+        else apk add --no-cache {{ item }} >/dev/null && echo INSTALLED; fi
+        {% else %}
+        if dpkg -s {{ item }} >/dev/null 2>&1; then echo PRESENT;
+        else apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends {{ item }} >/dev/null && echo INSTALLED; fi
+        {% endif %}
+      loop: "{{ monitoring_packages }}"
+      register: install_result
+      changed_when: "'INSTALLED' in install_result.stdout"
+
+    - name: Verify that each tool runs
+      ansible.builtin.raw: "{{ verify_commands[item] }}"
+      loop: "{{ monitoring_packages }}"
+      register: verify_result
+      changed_when: false
+
+    - name: Report tool versions
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ item.stdout | trim }}"
+      loop: "{{ verify_result.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Resource snapshot (load and memory, read from /proc)
+      ansible.builtin.raw: "cat /proc/loadavg; head -n 3 /proc/meminfo"
+      register: snapshot
+      changed_when: false
+
+    - name: Show resource snapshot
+      ansible.builtin.debug:
+        var: snapshot.stdout_lines

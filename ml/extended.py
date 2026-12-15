@@ -36,7 +36,7 @@ from run_experiments import NEW_MODELS, PAPER_MODELS, TEST_SIZE, build_model
 
 ROOT = Path(__file__).resolve().parents[1]
 PHI = ROOT / "data" / "PhiUSIIL_Phishing_URL_Dataset.csv"
-OUT = ROOT / "public" / "research-data"
+OUT = ROOT / "frontend" / "public" / "research-data"
 FIG = OUT / "figures"
 MODELS = PAPER_MODELS + NEW_MODELS
 FA_BUDGET = 0.01

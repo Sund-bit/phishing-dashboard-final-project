@@ -1,13 +1,13 @@
 # See https://docs.github.com/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
 
 # Compiled output
-/dist
+dist/
 /tmp
 /out-tsc
 /bazel-out
 
 # Node
-/node_modules
+node_modules/
 npm-debug.log
 yarn-error.log
 
@@ -30,7 +30,7 @@ yarn-error.log
 .history/*
 
 # Miscellaneous
-/.angular/cache
+.angular/
 .sass-cache/
 /connect.lock
 /coverage
@@ -48,3 +48,22 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+backend/venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Large dataset: download from UCI (see README), do not commit
+data/PhiUSIIL_Phishing_URL_Dataset.csv
+
+# Ansible
+*.retry
+ansible/inventory_ec2.ini
+# SSH keys
+*.pem

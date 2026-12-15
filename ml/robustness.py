@@ -45,7 +45,7 @@ from run_experiments import NEW_MODELS, PAPER_MODELS, SEED, TEST_SIZE, build_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "LegitPhish_url_features.csv"
-OUT = ROOT / "public" / "research-data"
+OUT = ROOT / "frontend" / "public" / "research-data"
 FIG = OUT / "figures"
 
 ORIGINAL = ["url_length", "has_ip_address", "dot_count", "https_flag", "url_entropy",

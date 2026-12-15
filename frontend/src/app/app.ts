@@ -1,7 +1,22 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
 
 type CsvRow = Record<string, string>;
 type RocCurve = { fpr: number[]; tpr: number[]; auc: number };
+type Indicator = { feature: string; family: string; description: string };
+type Reason = { feature: string; value: number; contribution: number; direction: string };
+type Prediction = {
+  url: string; normalised_url: string; prediction: 'phishing' | 'legitimate';
+  probability_phishing: number; threshold: number; sdrs_score: number;
+  indicators: Indicator[]; top_reasons: Reason[];
+};
+
+import { environment } from '../environments/environment';
+
+// '' in the Docker build (Nginx forwards /api to the PHP backend);
+// 'http://localhost:5000' with `npm start` (direct call to the PHP backend).
+const API_BASE = environment.apiBase;
 
 const COLORS = ['#a7f3d0', '#93c5fd', '#fcd34d', '#f9a8d4'];
 const ORIGINAL = 'Original (16)';
@@ -9,6 +24,7 @@ const ORIGINAL = 'Original (16)';
 @Component({
   selector: 'app-root',
   standalone: true,
+  imports: [FormsModule],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -51,7 +67,39 @@ export class App implements OnInit {
     { label: 'ROC-AUC', key: 'ROC_AUC' }
   ];
 
-  constructor(private cdr: ChangeDetectorRef) {}
+  // ---- live URL checker (PHP REST API backend)
+  checkUrl = 'https://www.paypal-login-verify.xyz';
+  readonly examples = ['https://www.paypal-login-verify.xyz', 'http://paypa1.com/account',
+                       'https://github.com/angular/angular', 'http://117.209.120.120:43808/Mozi.m'];
+  readonly checking = signal(false);
+  readonly result = signal<Prediction | null>(null);
+  readonly apiError = signal('');
+  featureAudit: CsvRow[] = [];
+
+  constructor(private cdr: ChangeDetectorRef, private http: HttpClient) {}
+
+  checkWithBackend(url = this.checkUrl): void {
+    this.checkUrl = url;
+    if (!url.trim()) return;
+    this.checking.set(true);
+    this.apiError.set('');
+    this.http.post<Prediction>(`${API_BASE}/api/predict`, { url }).subscribe({
+      next: (r) => { this.result.set(r); this.checking.set(false); },
+      error: (e) => {
+        console.error('Backend connection failed:', e);
+        this.result.set(null);
+        this.apiError.set(e?.error?.error ??
+          'Unable to reach the PHP backend' + (API_BASE ? ' at ' + API_BASE : '') +
+          '. Start the stack with "docker compose up --build" and open http://localhost:4200.');
+        this.checking.set(false);
+      }
+    });
+  }
+
+  reasonWidth(r: Reason, all: Reason[]): number {
+    const max = Math.max(...all.map(x => Math.abs(x.contribution)), 1e-9);
+    return Math.round(Math.abs(r.contribution) / max * 100);
+  }
 
   async ngOnInit(): Promise<void> {
     try {
@@ -105,6 +153,8 @@ export class App implements OnInit {
         opt('x3_shap_xgboost.csv'), opt('x4_char_cnn.csv'), opt('x5_seed_summary.csv'),
         opt('x5_significance.csv'), opt('x2_meta.json')
       ]);
+      const fa = await opt('feature_audit.csv');
+      this.featureAudit = fa ? this.parseCsv(fa) : [];
       this.x1 = x1 ? this.parseCsv(x1) : [];
       this.x2 = x2 ? this.parseCsv(x2) : [];
       this.x3 = x3 ? this.parseCsv(x3) : [];

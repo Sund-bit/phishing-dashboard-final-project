@@ -1,0 +1,71 @@
+---
+# Prepares an Ubuntu EC2 instance and deploys PhishGuard with Docker Compose.
+#   ansible-playbook -i inventory_ec2.ini setup_ec2.yml
+# Security group: allow inbound TCP 22 (your IP) and TCP 80 (everyone).
+- name: Install Docker and deploy PhishGuard on AWS EC2
+  hosts: ec2
+  become: true
+  vars:
+    repo_url: https://github.com/Sund-bit/phishing-dashboard-final-project.git
+    app_dir: /opt/phishguard
+    public_port: 80
+
+  tasks:
+    - name: Install Docker, Docker Compose and Git
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2, git]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Docker service is running and starts on boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Let the login user run docker
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Get the latest code
+      ansible.builtin.git:
+        repo: "{{ repo_url }}"
+        dest: "{{ app_dir }}"
+        version: main
+      register: code
+
+    - name: Create .env from the example (only the first time)
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/.env.example"
+        dest: "{{ app_dir }}/.env"
+        remote_src: true
+        force: false
+
+    - name: Serve the dashboard on port 80
+      ansible.builtin.lineinfile:
+        path: "{{ app_dir }}/.env"
+        regexp: "^FRONTEND_PORT="
+        line: "FRONTEND_PORT={{ public_port }}"
+
+    - name: Build and start the two containers
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: "{{ app_dir }}"
+      register: compose
+      changed_when: "'Started' in compose.stderr or 'Recreated' in compose.stderr or 'Created' in compose.stderr"
+
+    - name: Wait until the API answers through the frontend
+      ansible.builtin.uri:
+        url: "http://localhost:{{ public_port }}/api/health"
+        status_code: 200
+      register: health
+      retries: 30
+      delay: 5
+      until: health.status == 200
+
+    - name: Public address
+      ansible.builtin.debug:
+        msg: "PhishGuard is live at http://{{ inventory_hostname }}/"

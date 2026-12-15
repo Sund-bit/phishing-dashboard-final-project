@@ -27,6 +27,76 @@
       </div>
     </section>
 
+
+    <!-- Live checker: Angular -> PHP REST API -->
+    <section class="section checker">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">LIVE DEMO / ANGULAR &rarr; PHP REST API</p>
+          <h2>Check a URL with the proposed model</h2>
+        </div>
+        <p class="source">POST /api/predict (PHP)</p>
+      </div>
+      <p class="checker-note">The proposed model (mixed format-randomised training + 29 suspicious-domain
+        features, XGBoost) runs behind the PHP REST API. The page sends the URL as JSON and shows the reply.</p>
+      <form class="checker-form" (ngSubmit)="checkWithBackend()">
+        <label for="url-input" class="sr-only">URL to check</label>
+        <input id="url-input" name="url" [(ngModel)]="checkUrl" placeholder="https://example.com/login"
+               autocomplete="off" spellcheck="false">
+        <button type="submit" [disabled]="checking()">{{ checking() ? 'Checking...' : 'Check URL' }}</button>
+      </form>
+      <div class="toggle-row examples">
+        @for (e of examples; track e) {
+          <button type="button" (click)="checkWithBackend(e)">{{ e }}</button>
+        }
+      </div>
+
+      @if (apiError()) {
+        <div class="notice error">{{ apiError() }}</div>
+      }
+      @if (result(); as r) {
+        <div class="verdict" [class.is-phish]="r.prediction === 'phishing'">
+          <div class="verdict-main">
+            <span class="verdict-label">{{ r.prediction === 'phishing' ? 'Phishing' : 'Legitimate' }}</span>
+            <span class="url-cell">{{ r.normalised_url }}</span>
+          </div>
+          <div class="verdict-stats">
+            <article><span>Phishing probability</span><strong>{{ (r.probability_phishing * 100).toFixed(1) }}%</strong>
+              <small>threshold {{ (r.threshold * 100).toFixed(1) }}% (1% false-alarm budget)</small></article>
+            <article><span>SDRS risk score</span><strong>{{ r.sdrs_score.toFixed(1) }} / 100</strong>
+              <small>weighted suspicious-domain indicators</small></article>
+          </div>
+        </div>
+        <div class="checker-grid">
+          <div>
+            <h3 class="small-h">Suspicious-domain indicators found</h3>
+            @if (r.indicators.length) {
+              <ul class="indicator-list">
+                @for (i of r.indicators; track i.feature) {
+                  <li><span class="split-pill">{{ i.family }}</span> {{ i.description }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="checker-note">None of the 21 binary indicators is present.</p>
+            }
+          </div>
+          <div>
+            <h3 class="small-h">Top 5 reasons (TreeSHAP contribution)</h3>
+            @for (x of r.top_reasons; track x.feature) {
+              <div class="shap-row">
+                <span class="url-cell">{{ x.feature }} = {{ x.value }}</span>
+                <span [class.delta-down]="x.contribution > 0" [class.delta-up]="x.contribution <= 0">
+                  {{ x.contribution > 0 ? '+' : '' }}{{ x.contribution.toFixed(2) }}</span>
+                <div class="progress"><span class="reason-bar" [style.width.%]="reasonWidth(x, r.top_reasons)"
+                  [class.neg]="x.contribution <= 0"></span></div>
+              </div>
+            }
+            <p class="checker-note">Positive values push towards phishing, negative towards legitimate.</p>
+          </div>
+        </div>
+      }
+    </section>
+
     @if (loading) {
       <div class="notice">Loading research results...</div>
     }
@@ -698,11 +768,43 @@
           </table>
         </div>
       </section>
+
+      @if (featureAudit.length) {
+      <section class="section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">18 / FEATURE AUDIT</p>
+            <h2>Verification of the 29 features</h2>
+          </div>
+          <p class="source">Source: feature_audit.csv</p>
+        </div>
+        <p class="checker-note">All 29 columns were recomputed from the raw URLs (100,872 rows) and matched the
+          stored values with zero differences; 15 hand-worked unit tests pass. For each binary flag the table
+          shows how many URLs it fires on and what share of them are phishing.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Feature</th><th>Family</th><th>Recomputed mismatches</th><th>Flagged phishing</th><th>Flagged legitimate</th><th>Share phishing</th></tr></thead>
+            <tbody>
+              @for (r of featureAudit; track r['Feature']) {
+                <tr>
+                  <td class="model-cell">{{ r['Feature'] }}</td>
+                  <td><span class="split-pill">{{ r['Family'] }}</span></td>
+                  <td>{{ r['Recomputed_mismatches'] }}</td>
+                  <td>{{ r['Flagged_phishing'] ? num(r, 'Flagged_phishing').toFixed(0) : '-' }}</td>
+                  <td>{{ r['Flagged_legitimate'] ? num(r, 'Flagged_legitimate').toFixed(0) : '-' }}</td>
+                  <td>{{ r['Precision_as_phishing_rule'] ? r['Precision_as_phishing_rule'] + '%' : '-' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+      }
     }
   </main>
 
   <footer>
     <span>LegitPhish · Research Dashboard · Sundas Maria Hayat (232015)</span>
-    <span>Experimental results, not a live URL scanner</span>
+    <span>Live checker needs the backend container (docker compose up)</span>
   </footer>
 </div>
