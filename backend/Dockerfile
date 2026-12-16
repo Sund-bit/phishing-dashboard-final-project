@@ -8,6 +8,7 @@ WORKDIR /app
 COPY public ./public
 COPY src ./src
 COPY tests ./tests
+COPY data ./data
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN find public src -name "*.php" -print0 | xargs -0 -n1 php -l \
  && php tests/php/run_tests.php
@@ -20,7 +21,7 @@ COPY apache/api.conf /etc/apache2/sites-available/000-default.conf
 WORKDIR /var/www/html
 COPY --from=check /app/public ./public
 COPY --from=check /app/src ./src
-COPY data ./data
+COPY --from=check /app/data ./data
 RUN chown -R www-data:www-data /var/www/html
 
 EXPOSE 80
