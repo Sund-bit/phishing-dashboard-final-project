@@ -622,7 +622,7 @@ certificate or registration information, or domain age.
 \node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 3 containers};
 \node[box, below=1.0cm of br, text width=1.3cm] (gh) {GitHub\\(main, dev)};
 \node[box, right=0.5cm of gh, text width=2.5cm] (ci) {CI: backend-ci,\\ml-service-ci, frontend-ci,\\integration-e2e (gate)};
-\node[box, right=0.5cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\AWS EC2 via SSH or\\Ansible playbook};
+\node[box, right=0.5cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\Azure VM or AWS EC2\\via SSH or Ansible};
 \draw[arr] (gh) -- node[above, font=\tiny]{push} (ci);
 \draw[arr] (ci) -- node[above, font=\tiny]{pass} (cd);
 \end{tikzpicture}}
@@ -651,7 +651,7 @@ and copies only the static output into an Nginx stage; the backend lints and uni
 command-line stage and copies only the checked code into the Apache stage; the model service creates the
 Python environment with pinned packages in a build stage and copies it into a slim runtime stage. Each service has a
 \texttt{.dockerignore}, so datasets, \texttt{node\_modules}, virtual environments and secrets never
-enter an image. One command, \texttt{docker compose up --build}, starts all three containers in order:
+enter an image. One command, \texttt{docker compose up -{}-build}, starts all three containers in order:
 the backend waits for the model service's health check and the frontend for the backend's. Settings come from an \texttt{.env}
 file whose template, \texttt{.env.example}, is versioned.
 
@@ -663,15 +663,18 @@ model and the feature rules with pytest and builds an image that must return a c
 \emph{Frontend CI} builds the Angular application and the Nginx image and validates its configuration.
 \emph{Integration E2E}, the quality gate, starts all three containers, checks that exactly three are running,
 sends a known phishing URL, a legitimate URL and an invalid request through Nginx and PHP to Flask, checks
-the REST and CORS behaviour, and runs an Ansible playbook twice against the running containers. Two
-delivery workflows follow: one publishes the dashboard on GitHub Pages, and one deploys to an AWS EC2
-instance over SSH after the quality gate passes, when the server address and key are configured.
+the REST and CORS behaviour, and runs an Ansible playbook twice against the running containers. Delivery
+workflows follow: one publishes the dashboard on GitHub Pages, and two deploy over SSH to an Ubuntu cloud
+virtual machine, an Azure VM or an AWS EC2 instance, after the quality gate passes and the server address
+and key are configured. Only port 80 is opened to the internet by the VM's network security group; the
+API and model ports stay internal, and the deployment workflow checks the live site after each release.
 
 \textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches
 through the Docker API. The playbook \texttt{install\_monitoring.yml} installs monitoring tools
 (\texttt{curl}, \texttt{htop}, \texttt{lsof}) only where they are missing and verifies that each runs;
-a second run reports no changes, which the E2E workflow checks. A second playbook prepares an Ubuntu EC2
-instance (Docker, Docker Compose, Git), fetches the code and starts the three containers, with the dashboard on port 80.
+a second run reports no changes, which the E2E workflow checks. A second playbook prepares an Ubuntu cloud
+VM on Azure or AWS (swap space for small instances, Docker, Docker Compose, Git), fetches the code and starts
+the three containers, with the dashboard on port 80.
 
 \textbf{Verification.} All 29 feature columns were recomputed from the raw URLs of the 100,872 LegitPhish
 rows and matched the stored values with no difference; ten simple features were also re-implemented

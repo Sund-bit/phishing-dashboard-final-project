@@ -32,7 +32,7 @@ robustness against evasion as future work.
 | 3. Git and GitHub | `main` + `dev` branches, `.gitignore`, `.env.example` |
 | 4. Decoupled CI | `backend-ci.yml`, `ml-service-ci.yml`, `frontend-ci.yml`, `integration-e2e.yml` (quality gate) |
 | 5. Docker | multi-stage `frontend/`, `backend/` and `ml-service/` Dockerfiles, `.dockerignore` in each, one `compose.yaml` |
-| 6. AWS EC2 | `deploy-ec2.yml` (CD over SSH), `ansible/setup_ec2.yml`, `deploy/ec2-setup.sh` |
+| 6. Cloud VM (Azure / AWS EC2) | `deploy-azure.yml` and `deploy-ec2.yml` (CD over SSH), `ansible/setup_ec2.yml`, `deploy/azure-vm-setup.sh`, `deploy/ec2-setup.sh` |
 | 7. Ansible | `ansible/inventory.ini` (the three containers), `ansible/install_monitoring.yml` (idempotent) |
 | 8. Paper | `paper/main.tex` (Elsevier format, DevOps section) + `paper/Phishing_paper.pdf` |
 
@@ -140,6 +140,22 @@ docker build -t phishguard-ansible ansible
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock phishguard-ansible
 ```
 
+## Azure VM deployment
+
+1. Azure portal → **Virtual machines → Create**: Ubuntu Server 24.04 LTS, size B2ats_v2 or B1s (free with
+   Azure for Students), authentication **SSH public key** (download the `.pem`), user `azureuser`,
+   inbound ports **SSH (22)** and **HTTP (80)**. These ports become rules of the VM's Network Security Group.
+2. SSH in and run the setup script (adds 4 GB swap, installs Docker + Compose, starts the three containers):
+   ```bash
+   ssh -i phishguard-azure_key.pem azureuser@<public IP>
+   curl -fsSL https://raw.githubusercontent.com/Sund-bit/phishing-dashboard-final-project/main/deploy/azure-vm-setup.sh | bash
+   ```
+   Or with Ansible: copy `ansible/inventory_azure.ini.example` to `ansible/inventory_azure.ini`, then
+   `cd ansible && ansible-playbook -i inventory_azure.ini setup_ec2.yml`.
+3. Open `http://<public IP>/`. Only port 80 is open to the internet; ports 5000 and 8000 stay closed by the NSG.
+4. Automatic redeploys: repository variable `AZURE_VM_HOST` (public IP) and secret `AZURE_SSH_KEY`
+   (contents of the `.pem`); `deploy-azure.yml` then redeploys after every green Integration E2E run on `main`.
+
 ## AWS EC2 deployment
 
 1. Launch Ubuntu 24.04 (t3.small or larger), security group inbound: TCP 22 (your IP), TCP 80 (anywhere).
@@ -159,6 +175,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock phishguard-ansible
 | Frontend CI | changes in `frontend/` | Angular production build, Nginx image builds, Nginx config valid |
 | Integration E2E | every push / PR to `main` | all three containers up, exactly three running, browser path Nginx->PHP->Flask, REST + CORS, Ansible twice (idempotent) |
 | CD - GitHub Pages | push to `main` | publishes the dashboard (results only; the live checker needs the backend) |
+| CD - Azure VM | after a green Integration E2E on `main` | SSH to the Azure VM, `git pull`, `docker compose up -d --build`, checks the live site |
 | CD - AWS EC2 | after a green Integration E2E on `main` | SSH to EC2, `git pull`, `docker compose up -d --build` |
 
 ## Research experiments

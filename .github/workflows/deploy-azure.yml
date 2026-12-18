@@ -1,0 +1,46 @@
+name: CD - Deploy to Azure VM
+
+# Runs only after "Integration E2E" passed on main (or by hand), and only when the
+# repository variable AZURE_VM_HOST and the secret AZURE_SSH_KEY are set
+# (Settings > Secrets and variables > Actions).
+on:
+  workflow_run:
+    workflows: ["Integration E2E"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Pull and restart on the Azure VM
+    if: ${{ vars.AZURE_VM_HOST != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ubuntu-latest
+    environment:
+      name: azure-vm
+      url: http://${{ vars.AZURE_VM_HOST }}/
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ vars.AZURE_VM_HOST }}
+          username: ${{ vars.AZURE_VM_USER || 'azureuser' }}
+          key: ${{ secrets.AZURE_SSH_KEY }}
+          command_timeout: 40m
+          script: |
+            set -e
+            APP=/opt/phishguard
+            if [ ! -d "$APP/.git" ]; then sudo git clone https://github.com/${{ github.repository }}.git "$APP"; fi
+            cd "$APP"
+            sudo git pull --ff-only
+            [ -f .env ] || sudo cp .env.example .env
+            sudo sed -i 's/^FRONTEND_PORT=.*/FRONTEND_PORT=80/' .env
+            sudo docker compose up -d --build
+            sudo docker compose ps
+
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf "http://${{ vars.AZURE_VM_HOST }}/api/health" && exit 0
+            sleep 10
+          done
+          echo "Site did not answer" && exit 1

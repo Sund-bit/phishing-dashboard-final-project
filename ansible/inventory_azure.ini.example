@@ -1,0 +1,4 @@
+# Copy to inventory_azure.ini and put your Azure VM public IP and the key you downloaded.
+# inventory_azure.ini is in .gitignore so the IP and key path stay private.
+[azure]
+AZURE_VM_PUBLIC_IP ansible_user=azureuser ansible_ssh_private_key_file=~/.ssh/phishguard-azure_key.pem

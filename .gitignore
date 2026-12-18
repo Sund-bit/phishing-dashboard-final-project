@@ -65,5 +65,6 @@ data/PhiUSIIL_Phishing_URL_Dataset.csv
 # Ansible
 *.retry
 ansible/inventory_ec2.ini
+ansible/inventory_azure.ini
 # SSH keys
 *.pem
