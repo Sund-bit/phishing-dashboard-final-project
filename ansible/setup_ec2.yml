@@ -1,9 +1,10 @@
 ---
-# Prepares an Ubuntu EC2 instance and deploys PhishGuard with Docker Compose.
-#   ansible-playbook -i inventory_ec2.ini setup_ec2.yml
-# Security group: allow inbound TCP 22 (your IP) and TCP 80 (everyone).
-- name: Install Docker and deploy PhishGuard on AWS EC2
-  hosts: ec2
+# Prepares an Ubuntu cloud VM (AWS EC2 or Azure VM) and deploys PhishGuard with Docker Compose.
+#   AWS:   ansible-playbook -i inventory_ec2.ini setup_ec2.yml
+#   Azure: ansible-playbook -i inventory_azure.ini setup_ec2.yml
+# Security group (AWS) / Network Security Group (Azure): allow inbound TCP 22 (your IP) and TCP 80.
+- name: Install Docker and deploy PhishGuard on a cloud VM (AWS EC2 or Azure)
+  hosts: ec2:azure
   become: true
   vars:
     repo_url: https://github.com/Sund-bit/phishing-dashboard-final-project.git
@@ -11,6 +12,21 @@
     public_port: 80
 
   tasks:
+    - name: Check for a swap file (small VMs have 1 GB RAM)
+      ansible.builtin.stat:
+        path: /swapfile
+      register: swap
+
+    - name: Create and enable a 4 GB swap file
+      ansible.builtin.shell: |
+        fallocate -l 4G /swapfile
+        chmod 600 /swapfile
+        mkswap /swapfile
+        swapon /swapfile
+        echo '/swapfile none swap sw 0 0' >> /etc/fstab
+      when: not swap.stat.exists
+      changed_when: true
+
     - name: Install Docker, Docker Compose and Git
       ansible.builtin.apt:
         name: [docker.io, docker-compose-v2, git]
