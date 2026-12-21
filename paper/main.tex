@@ -1,27 +1,24 @@
-\documentclass[5p,times]{elsarticle}
+%% Elsevier article template (elsarticle), numbered references (elsarticle-num).
+%% Target journal: Journal of Information Security and Applications (Elsevier).
+\documentclass[preprint,12pt]{elsarticle}
 
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{array}
-\usepackage{textcomp}
+\usepackage{tabularx}
+\usepackage{adjustbox}
 \usepackage{xcolor}
-
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,calc}
 \usepackage{microtype}
 \usepackage[hyphens]{url}
 \usepackage[hidelinks]{hyperref}
+\usepackage{lineno}
 \setlength{\emergencystretch}{3em}
 
-% No "Preprint submitted to ..." footer: the paper has not been submitted yet.
-\makeatletter
-\def\ps@pprintTitle{\let\@oddhead\@empty\let\@evenhead\@empty
-  \def\@oddfoot{\hfill\thepage\hfill}\let\@evenfoot\@oddfoot}
-\makeatother
-
-\newcommand{\FRT}{FRT}
+\journal{Journal of Information Security and Applications}
 
 \begin{document}
 
@@ -36,700 +33,1141 @@
              city={Islamabad},
              country={Pakistan}}
 
+%% ABSTRACT %%
 \begin{abstract}
-Lexical phishing URL classifiers routinely report accuracies above 99\% on public benchmarks. We
-show that, on two widely used datasets, much of this performance comes from format cues created by
-the way the datasets were assembled rather than from evidence of phishing. In both LegitPhish and
-PhiUSIIL, every legitimate URL is (almost) an HTTPS homepage beginning with \texttt{www.}, so three
-yes/no rules about the URL format reach 99.58\% and 99.44\% accuracy respectively. The two datasets
-also share 36,935 legitimate URLs, so a cross-dataset test does not expose the problem. We build a
-robustness benchmark from held-out URLs that applies cheap attacker edits to phishing URLs and
-ordinary variations to legitimate URLs, and evaluate every model at a fixed 1\% false-alarm budget.
-Standard Random Forest, Gradient Boosting, XGBoost and LightGBM models, and a character-level CNN,
-reach only 42--56\% robust balanced accuracy and flag 69--98\% of normal legitimate page variations.
-We propose mixed format-randomised training (FRT), which adds randomised copies of every training
-URL to the clean data, together with 29 suspicious-domain features. Over three seeds and four models,
-it raises robust balanced accuracy by 41.0 points (12/12 pairs, Wilcoxon $p<0.001$), changes clean F1
-by only $-$0.30 points, and keeps a ROC-AUC of 92--94\% on unseen PhiUSIIL URLs, whereas removing
-the format signal completely drops that AUC to 68--79\%. TreeSHAP shows that the standard model takes
-87--89\% of its decision from format and structure features, against 34--40\% for the proposed
-model. Real phishing URLs written exactly like legitimate homepages remain hard for every URL-only
-model (format-matched AUC below 88\%).
+Phishing URL classifiers trained on public benchmarks report accuracies above 99\%, but such scores
+are only meaningful if the models learn evidence of phishing rather than accidental properties of the
+data. Previous studies improved lexical features, tree ensembles and deep models, yet evaluated them on
+random splits of one collection without checking how the two classes were assembled. This
+paper reproduces the LegitPhish benchmark study and audits it together with the PhiUSIIL dataset. In
+both, legitimate URLs are almost always HTTPS homepages beginning with \texttt{www.}, so three yes/no
+rules on the URL format reach 99.58\% and 99.44\% accuracy. We build a robustness benchmark from
+held-out URLs, in which phishing URLs receive cheap attacker edits and legitimate URLs receive ordinary
+variations, and we propose mixed format-randomised training (FRT) with 29 suspicious-domain features.
+The reproduced Random Forest, Gradient Boosting, XGBoost and LightGBM models reach 99.95\% accuracy but
+only 50.2\% mean robust balanced accuracy, mainly because they flag ordinary legitimate inner pages as
+phishing. Re-running the experiments and testing on real URLs that break the format pattern confirms
+this failure. Mixed FRT raises robust balanced accuracy to 91.2\% on average, an improvement of 41.0
+points in all 12 model--seed pairs ($p<0.001$). At the default threshold of 0.5 the standard models reach 64.5\%
+and mixed FRT 86.8\%, still a significant gain. Clean F1 changes by only $-$0.30 points, and ROC-AUC on
+198,435 unseen PhiUSIIL URLs remains 93.0\%. The proposed XGBoost model is released as a containerised
+web service with automated testing and cloud deployment.
 \end{abstract}
 
+\begin{highlights}
+\item Two public phishing URL datasets contain a format shortcut that alone gives 99.5\% accuracy.
+\item Reproduced benchmark models fall to 50.2\% robust balanced accuracy under realistic URL changes.
+\item Real URLs that break the format pattern confirm the failure without synthetic edits.
+\item Mixed format-randomised training raises robust balanced accuracy by 41.0 points.
+\item The model is released as a tested three-container service with CI/CD and cloud deployment.
+\end{highlights}
+
 \begin{keyword}
-phishing detection \sep URL classification \sep shortcut learning \sep dataset bias \sep robustness \sep data augmentation \sep explainability
+Phishing detection \sep URL classification \sep Shortcut learning \sep Dataset bias \sep Robustness \sep Data augmentation
 \end{keyword}
 
 \end{frontmatter}
 
-
 %======================================================================
-\section{Introduction}
+\section{Introduction}\label{sec:intro}
 %======================================================================
-Phishing websites remain one of the most common entry points for credential theft and fraud.
-Classifiers that look only at the URL string are attractive in practice: they need no page download,
-run in microseconds and can be deployed in browsers, mail gateways and DNS filters. Since the early
-work of Ma \emph{et al.}~\cite{ma2009beyond}, a long line of studies has reported URL-based detectors
-with accuracies in the high nineties~\cite{sahingoz2019machine,le2018urlnet}, and recent public
-datasets such as LegitPhish~\cite{potpelwar2025legitphish} and
-PhiUSIIL~\cite{prasad2024phiusiil} make such numbers easy to reproduce.
+Phishing websites imitate trusted services to steal passwords, payment details and personal data, and
+they remain one of the most common entry points for fraud and account takeover. A phishing link is
+usually the first thing a victim sees, in an e-mail, a text message or a social-media post, which makes
+the URL itself an attractive object for automated detection. Classifiers that look only at the URL
+string need no page download and no third-party lookup, run in microseconds, and can be placed in
+browsers, mail gateways and DNS filters. For this reason, lexical URL classification has been studied
+for more than fifteen years, from the early work of Ma et al.~\cite{ma2009beyond} to recent
+deep-learning models~\cite{le2018urlnet,aljofey2020effective}.
 
-A high score on a benchmark, however, only says that the model separates the two classes \emph{of that
-benchmark}. If the two classes differ in some property that has nothing to do with phishing, a model
-can learn that property instead. This phenomenon, called shortcut learning~\cite{geirhos2020shortcut},
-is closely related to dataset bias~\cite{torralba2011unbiased} and is listed among the most common
-pitfalls of machine learning in security~\cite{arp2022dos}. For URLs the risk is concrete: the format of
-a URL (scheme, host prefix, path) is cheap for an attacker to change. Free certificates mean that a
-large share of phishing sites already use HTTPS; the APWG reported 58\% in the first quarter of
-2019~\cite{apwg2019q1}.
+Reported results in this field are remarkably high. Studies regularly present accuracies above 97\%~\cite{sahingoz2019machine,rao2019detection,jain2018towards}, and new public datasets make such
+numbers easy to reproduce. LegitPhish~\cite{potpelwar2025legitphish}, published in 2025, provides
+101,219 labelled URLs with 16 lexical features, and PhiUSIIL~\cite{prasad2024phiusiil} provides 235,795
+labelled URLs. When we reproduced the LegitPhish benchmark with the Random Forest and Gradient Boosting
+models used in that line of work, both reached 99.95\% accuracy on a held-out test set, and two stronger
+ensembles, XGBoost and LightGBM, did the same. At first sight, the task appears to be solved.
 
-Fig.~\ref{fig:intro} contrasts the standard pipeline with the one proposed here.
+A high score on a benchmark, however, only shows that a model separates the two classes \emph{of that
+benchmark}. If the classes differ in a property that has nothing to do with phishing, a model can
+learn that property instead. This behaviour is called shortcut learning~\cite{geirhos2020shortcut}, and
+it is one of the most common pitfalls of machine learning in security~\cite{arp2022dos,sommer2010outside}.
+For URLs the risk is concrete, because the format of a URL is chosen by whoever creates it. Whether a
+link uses HTTPS, whether the host starts with \texttt{www.} and whether it points to a homepage or to an
+inner page are decisions that an attacker can change at almost no cost. Free certificates have made HTTPS
+common on phishing sites; the Anti-Phishing Working Group reported that 58\% of phishing sites used HTTPS
+in the first quarter of 2019~\cite{apwg2019q1}. Conversely, ordinary legitimate sites serve millions of
+inner pages, many over plain HTTP or without the \texttt{www.} prefix.
 
-\begin{figure*}[t]
+This is the research problem addressed in this paper. Existing studies measure accuracy on a random split
+of one collection, where training and test URLs come from the same sources and share the same format.
+They do not report how the two classes of the benchmark were assembled, and they do not test whether the
+model still works when the format changes. A detector that relies on the format would therefore look
+excellent in the paper and fail in deployment, both by missing phishing written like a legitimate homepage
+and by raising false alarms on normal legitimate pages. The research gap is the absence of (i) an audit of
+the format of public phishing URL datasets, (ii) an evaluation protocol that changes the format while
+keeping the label, and (iii) a training method that prevents a model from relying on the format without
+sacrificing accuracy on real data.
+
+The motivation is practical. A filter that blocks every legitimate inner page is unusable, and a filter
+that lets through phishing that merely copies the look of a legitimate URL gives a false sense of security.
+Security teams and dataset builders need to know whether benchmark scores transfer to such cases, and
+researchers need a method that remains reliable when they do not. We therefore ask three research
+questions. RQ1: what do classifiers trained on current public benchmarks actually learn? RQ2: does their
+accuracy survive realistic changes to the URL format, and is the observed loss real or an artefact of the
+evaluation? RQ3: can a training procedure remove the dependence on the format while keeping accuracy on
+clean and unseen data?
+
+Fig.~\ref{fig:framework} summarises the research framework. We first reproduce the base study on
+LegitPhish. We then audit the format of both datasets, build a robustness benchmark with a fixed
+false-alarm budget, and compare seven training strategies for four tree ensembles and a character-level
+convolutional network. Finally, we validate the results with re-runs, real URLs, an external dataset,
+repeated seeds, statistical tests and feature attributions, and release the proposed model as a tested
+web service.
+
+This paper makes five contributions. First, it presents a format audit of two public datasets, which shows
+that three yes/no format rules reach 99.58\% accuracy on LegitPhish and 99.44\% on PhiUSIIL, and that the
+two datasets share 36,935 legitimate URLs. Second, it introduces a robustness benchmark of five attacker
+edits and four benign variations derived only from held-out URLs and evaluated at a fixed 1\% false-alarm
+budget, together with a format-matched test on 1,052 real PhiUSIIL phishing URLs written exactly like
+legitimate homepages. Third, it proposes mixed format-randomised training with 29 suspicious-domain
+features, a model-agnostic method that raises robust balanced accuracy from 50.2\% to 91.2\% on average
+while changing clean F1 by only $-$0.30 points; at the default threshold of 0.5 the gain is 22.3 points
+(64.5\% to 86.8\%). Fourth, it validates the size of this accuracy change through a from-scratch re-run of
+all models and seeds at two decision thresholds, tests on real URLs that break the format pattern, an
+external dataset, Wilcoxon tests and TreeSHAP attributions. Fifth, it releases the code, the results and a
+three-container web service with continuous integration, configuration management and cloud deployment,
+so that every reported number can be reproduced.
+
+The remainder of the paper is organised as follows. Section~\ref{sec:related} reviews related work.
+Section~\ref{sec:method} describes the base study, the data, the proposed method and the experimental
+design. Section~\ref{sec:results} reports the results, including the validation of the accuracy drop.
+Section~\ref{sec:system} describes the implementation and deployment pipeline. Sections~\ref{sec:discussion},
+\ref{sec:limits} and~\ref{sec:conclusion} discuss the findings, the limitations and future work, and conclude.
+
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[
-  font=\footnotesize,
-  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=1.0cm, text width=3.15cm, fill=black!3},
-  bad/.style={box, fill=red!6, draw=red!55!black},
-  good/.style={box, fill=green!8, draw=green!50!black},
-  arr/.style={-{Stealth[length=2mm]}, black!70},
-  lab/.style={font=\footnotesize\bfseries, anchor=east, align=right, text width=1.5cm}]
-\node[box] (a1) {Benchmark URLs:\\legitimate = \texttt{https://www.}\\homepages};
-\node[box, right=0.5cm of a1] (a2) {Standard training\\on 16 lexical\\features (D0)};
-\node[bad, right=0.5cm of a2] (a3) {Learns the format\\shortcut: 99.9\% on\\the benchmark test};
-\node[bad, right=0.5cm of a3] (a4) {Attacker changes the\\format: robust accuracy\\falls to about 50\%};
-\node[box, below=0.45cm of a1] (b1) {Same URLs + 2\\random-format copies\\per URL (both classes)};
-\node[good, right=0.5cm of b1] (b2) {Mixed \FRT{} with\\16 + 29 suspicious-\\domain features (D6)};
-\node[good, right=0.5cm of b2] (b3) {Format carries no label\\information: model uses\\domain evidence};
-\node[good, right=0.5cm of b3] (b4) {Robust accuracy\\90--92\%, clean F1\\99.4\%};
-\node[lab, left=0.15cm of a1] {Standard};
-\node[lab, left=0.15cm of b1] {Proposed};
-\foreach \i/\j in {a1/a2,a2/a3,a3/a4,b1/b2,b2/b3,b3/b4} \draw[arr] (\i) -- (\j);
+  font=\small,
+  box/.style={draw=black!65, rounded corners=3pt, align=center, minimum height=1.15cm, text width=3.0cm, fill=black!3},
+  key/.style={box, fill=green!10, draw=green!45!black},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, black!70}]
+\node[box] (s1) {\textbf{1. Reproduce}\\base study};
+\node[box, right=0.55cm of s1] (s2) {\textbf{2. Audit}\\URL format};
+\node[box, right=0.55cm of s2] (s3) {\textbf{3. Stress test}\\edited URLs};
+\node[key, below=0.9cm of s3] (s4) {\textbf{4. Mixed FRT}\\+ domain features};
+\node[key, left=0.55cm of s4] (s5) {\textbf{5. Validate}\\real \& external};
+\node[box, left=0.55cm of s5] (s6) {\textbf{6. Deploy}\\web service};
+\draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (s4);
+\draw[arr] (s4) -- (s5); \draw[arr] (s5) -- (s6);
+\node[font=\footnotesize, text=black!60, above=0.05cm of s1] {Section 3.1};
+\node[font=\footnotesize, text=black!60, above=0.05cm of s2] {Section 4.2};
+\node[font=\footnotesize, text=black!60, above=0.05cm of s3] {Section 4.3};
+\node[font=\footnotesize, text=black!60, below=0.05cm of s4] {Section 3.6};
+\node[font=\footnotesize, text=black!60, below=0.05cm of s5] {Section 4.4};
+\node[font=\footnotesize, text=black!60, below=0.05cm of s6] {Section 5};
 \end{tikzpicture}
-\caption{Problem and approach. Top: a classifier trained on the standard benchmark learns the URL format and fails when the format changes. Bottom: mixed format-randomised training removes the format cue, so the classifier relies on suspicious-domain evidence.}
-\label{fig:intro}
-\end{figure*}
-
-This paper asks a simple question: \emph{what do phishing URL classifiers trained on current public
-benchmarks actually learn, and does it survive realistic changes to the URL format?} Our contributions
-are:
-\begin{enumerate}
-  \item \textbf{A shortcut audit of two public datasets.} In both LegitPhish and PhiUSIIL the legitimate
-        class consists almost entirely of HTTPS homepages that start with \texttt{www.}. Three format rules
-        alone reach 99.58\% and 99.44\% accuracy. We also find that the two datasets share 36,935
-        legitimate URLs (98.8\% of LegitPhish's legitimate class).
-  \item \textbf{A robustness benchmark with a fixed false-alarm budget.} We derive five attacker edits and
-        four benign variations from held-out URLs only, evaluate all models at a 1\% false-alarm
-        budget, and add a \emph{format-matched} test on 1,052 real PhiUSIIL phishing URLs that are written
-        exactly like legitimate homepages.
-  \item \textbf{Mixed format-randomised training (\FRT{}) with suspicious-domain features.} The method is model-agnostic.
-        It raises robust balanced accuracy from 42--56\% to 90--92\% for four tree ensembles and a
-        character-level CNN, while keeping clean F1 within 0.3 points and cross-dataset ROC-AUC at 92--94\%.
-  \item \textbf{Evidence about the remaining gap.} Using TreeSHAP~\cite{lundberg2020local}, repeated runs
-        and Wilcoxon tests~\cite{wilcoxon1945individual}, we show where the improvement comes from and
-        that URL-only detection of phishing written in the exact legitimate format stays below
-        88\% AUC.
-\end{enumerate}
-Code, data splits, results and an interactive dashboard are publicly available.\footnote{\url{https://github.com/Sund-bit/phishing-dashboard-final-project}}
+\caption{Research framework. Grey boxes analyse the existing benchmark; green boxes are the proposed method
+and its validation.}
+\label{fig:framework}
+\end{figure}
 
 %======================================================================
-\section{Related Work}
+\section{Related Work}\label{sec:related}
 %======================================================================
-\subsection{Lexical URL-based phishing detection}
-Early detectors relied on blacklists or on page content: CANTINA~\cite{zhang2007cantina} ranks the
-words of a page with TF-IDF and searches for them to judge whether the site is genuine. Ma \emph{et
-al.}~\cite{ma2009beyond} showed that lexical and host-based URL features can separate malicious from
-benign sites with 95--99\% accuracy, and a survey by Sahoo \emph{et al.}~\cite{sahoo2017malicious}
-groups the many URL features proposed since then into lexical, host-based and content-based families. Sahingoz \emph{et al.}~\cite{sahingoz2019machine}
-combined NLP-style URL features with several classifiers and reported 97.98\% accuracy with Random
-Forest. Mohammad \emph{et al.}~\cite{mohammad2014predicting} predicted phishing websites with a
-self-structuring neural network, and Jain and Gupta~\cite{jain2018towards} reported 99.09\% accuracy
-with features extracted on the client side only. Chiew \emph{et al.}~\cite{chiew2019new} showed that
-10 well-chosen features with Random Forest can match much larger feature sets. URLNet~\cite{le2018urlnet} learns character- and word-level representations of the URL with
-convolutional networks, a design that we follow with a character-level CNN~\cite{zhang2015character}.
-Tree ensembles such as Random Forest~\cite{breiman2001random}, gradient
-boosting~\cite{friedman2001greedy}, XGBoost~\cite{chen2016xgboost} and LightGBM~\cite{ke2017lightgbm}
-remain strong and widely used baselines for tabular URL features.
+\subsection{Lexical and feature-based phishing URL detection}
+Early anti-phishing systems relied on blacklists, which only block URLs that have already been reported,
+or on page content. CANTINA~\cite{zhang2007cantina} extracts the most characteristic words of a page with
+TF-IDF and submits them to a search engine; a page that does not appear among the top results is
+considered suspicious. Content-based methods are accurate but require downloading the page, which is slow
+and exposes the user to the attack. Ma et al.~\cite{ma2009beyond} showed that lexical properties of the URL
+and host-based information, such as registration data, can separate malicious from benign sites, and
+their work started a long line of URL-only detectors.
 
-\subsection{Phishing datasets and their quality}
+Later studies refined the feature sets and the classifiers. Mohammad et al.~\cite{mohammad2014predicting}
+predicted phishing websites with a self-structuring neural network trained on rule-based features.
+Jain and Gupta~\cite{jain2018towards} proposed features that can be extracted on the client side only and
+reported 99.09\% accuracy. Sahingoz et al.~\cite{sahingoz2019machine} combined natural-language features of
+the URL with seven classifiers and obtained 97.98\% accuracy with Random Forest. Rao and
+Pais~\cite{rao2019detection} combined URL, source-code and third-party features, evaluated eight learning
+algorithms and reported 99.31\% accuracy with Random Forest. Chiew et al.~\cite{chiew2019new} showed that a
+hybrid feature-selection framework can reduce the feature set substantially without loss of accuracy.
+Tree ensembles such as Random Forest~\cite{breiman2001random}, gradient boosting~\cite{friedman2001greedy},
+XGBoost~\cite{chen2016xgboost} and LightGBM~\cite{ke2017lightgbm} have become the standard choice for such
+tabular features, because they handle mixed feature types, need little preprocessing and are fast at
+inference time. All of these studies, however, report accuracy on random splits of a single collection and
+do not examine whether the two classes differ in format.
+
+\subsection{Deep learning on the raw URL}
+A second group of studies avoids hand-crafted features and learns directly from the characters of the
+URL. Bahnsen et al.~\cite{bahnsen2017classifying} used a recurrent neural network on the URL string and
+reported 98.7\% accuracy, five points above a Random Forest with engineered features. URLNet~\cite{le2018urlnet}
+combines character-level and word-level convolutional networks, and Aljofey et al.~\cite{aljofey2020effective}
+proposed a character-level convolutional network, following the text classifier of Zhang et
+al.~\cite{zhang2015character}, that detects phishing from the URL alone. Deep models remove the need for
+feature engineering, but they are equally exposed to shortcuts: a network that sees the raw string can
+learn the scheme and the \texttt{www.} prefix as easily as a tree learns an HTTPS flag. Deep models also require more
+training data and computation, and their decisions are harder to inspect, which makes a learned shortcut
+more difficult to notice. We include a character-level network in our experiments to test whether the
+problem is specific to tree models.
+
+\subsection{Phishing datasets and the base study}
 Hannousse and Yahiouche~\cite{hannousse2021towards} pointed out that phishing studies rarely share a
-common benchmark and proposed a scheme for building reproducible datasets. LegitPhish~\cite{potpelwar2025legitphish}
-provides 101,219 labelled URLs with 16 lexical features; its phishing URLs come mainly from URLhaus and
-its legitimate URLs are described as coming from sources such as Wikipedia and Stack Overflow. Its
-authors note that the dataset does not include phishing URLs deliberately disguised to evade detection
-and list robustness to evasion as future work. PhiUSIIL~\cite{prasad2024phiusiil} contains 134,850
-legitimate and 100,945 phishing URLs. A recent merged corpus~\cite{philegit2026} also reports
-cross-dataset duplicates between PhiUSIIL and LegitPhish. To our knowledge, the class-dependent
-\emph{format} of the URLs in these datasets has not been examined.
+benchmark and proposed guidelines for building reproducible datasets, including a balance of URL
+structures in both classes. PhiUSIIL~\cite{prasad2024phiusiil} contains 134,850 legitimate and 100,945
+phishing URLs and was published with a detection framework based on a similarity index and incremental
+learning. The base study of this paper is LegitPhish, published by Potpelwar et al.~\cite{potpelwar2025legitphish}
+in Data in Brief. It provides 101,219 URLs labelled as phishing or legitimate, together with 16 lexical
+features computed by a documented algorithm: URL length, raw-IP flag, dot count, HTTPS flag, URL entropy,
+token count, subdomain count, query-parameter count, TLD length, path length, hyphen flag, digit count,
+TLD popularity, suspicious file extension, domain-name length and the percentage of numeric characters.
+Its phishing URLs come mainly from URLhaus, and its legitimate URLs are described as coming from sources
+such as Wikipedia and Stack Overflow. The authors state that the dataset does not include phishing URLs
+deliberately disguised to evade detection and list robustness to evasion as future work. This paper takes
+up exactly that open point: it reproduces the standard classifiers on LegitPhish and then asks what they
+learn and whether their accuracy survives disguised URLs. To our knowledge, the class-dependent format of
+the URLs in LegitPhish and PhiUSIIL has not been examined before.
 
-\subsection{Shortcut learning and evaluation pitfalls}
-Geirhos \emph{et al.}~\cite{geirhos2020shortcut} describe shortcuts as decision rules that perform well
-on standard benchmarks but fail under more realistic conditions. Arp \emph{et al.}~\cite{arp2022dos}
-survey security papers and find that spurious correlations and inappropriate baselines are widespread,
-and TESSERACT~\cite{pendlebury2019tesseract} shows how experimental bias inflates malware detection
-results. Kapoor and Narayanan~\cite{kapoor2023leakage} found that data leakage affects hundreds of
-machine-learning papers and leads to over-optimistic claims. Our work brings this perspective to phishing URL detection and adds a concrete remedy.
+\subsection{Shortcut learning and evaluation pitfalls in security}
+Geirhos et al.~\cite{geirhos2020shortcut} define shortcuts as decision rules that perform well on standard
+benchmarks but fail to transfer to more challenging conditions. Sommer and Paxson~\cite{sommer2010outside}
+explained why machine learning that succeeds in other domains often fails in network intrusion detection,
+including the gap between closed-world evaluation and real traffic. Arp et al.~\cite{arp2022dos} reviewed
+security papers and found that spurious correlations, sampling bias and inappropriate baselines are
+widespread. TESSERACT~\cite{pendlebury2019tesseract} showed that experimental bias in time and space
+inflates malware-detection results, and Kapoor and Narayanan~\cite{kapoor2023leakage} found that data
+leakage affects hundreds of machine-learning papers and leads to over-optimistic claims. These studies
+motivate the evaluation used here: a fixed false-alarm budget, held-out URLs for every test, and an
+external dataset. Our work brings this perspective to phishing URL detection, quantifies the shortcut on
+two datasets, and adds a remedy.
 
-\subsection{Evasion and augmentation}
-Generative models can produce phishing URLs that bypass learned detectors~\cite{aleroud2020bypassing,bahnsen2018deepphish},
-and typosquatting shows how cheaply attackers register look-alike domains~\cite{szurdi2014long}. On
-the defence side, data augmentation enlarges and diversifies the training set with label-preserving
-transformations~\cite{shorten2019survey}, and Kaushik \emph{et al.}~\cite{kaushik2020learning} found that text classifiers trained
-on original plus counterfactually revised data are less sensitive to spurious features than those
-trained on either alone. Mixed \FRT{} applies the same principle to URLs, with rule-based instead of
-human revisions.
+\subsection{Evasion and data augmentation}
+On the attacker side, Aleroud and Zhou~\cite{aleroud2020bypassing} used generative adversarial networks to
+produce phishing URLs that bypass learned detectors, and Szurdi et al.~\cite{szurdi2014long} documented how
+cheaply typosquatting domains are registered at scale. These studies show that the URL is under the
+attacker's control. On the defence side, Kaushik et al.~\cite{kaushik2020learning} found that text
+classifiers trained on original data together with counterfactually revised data are less sensitive to
+spurious features than classifiers trained on either alone. Mixed format-randomised training applies the
+same principle to URLs: it adds copies whose format is changed while the label is kept, so that the format
+becomes uninformative, and it keeps the original data so that genuinely useful signals are not lost.
 
-%======================================================================
-\section{Data and Evaluation Protocol}
-%======================================================================
-\subsection{Datasets}
-\textbf{LegitPhish.} After removing one row without a label and all duplicate URLs, 100,872 URLs remain
-(63,492 phishing, 37,380 legitimate). We use the 16 published lexical features (URL length, IP flag, dot
-count, HTTPS flag, URL entropy, token count, subdomain count, query-parameter count, TLD length, path
-length, hyphen flag, digit count, TLD popularity, suspicious extension, domain-name length and
-percentage of numeric characters). For experiments that modify URLs, we recompute these features with
-our own implementation, which matches the published values for 99.94\% of the entries.
+\subsection{Evaluation practice and explainability}
+How a detector is evaluated determines what its scores mean. Fawcett~\cite{fawcett2006introduction} explains that
+ROC analysis separates the ranking quality of a classifier from the choice of a decision threshold, and that a
+single accuracy value hides the trade-off between false alarms and missed detections. In operational security the
+tolerable false-alarm rate is usually fixed first, because every alarm costs analyst time or blocks a legitimate
+user, and detection is then measured at that operating point. Most phishing URL studies nevertheless report
+accuracy at a default threshold, which favours models that are well calibrated on the benchmark but says little
+about their behaviour when the class balance or the URL distribution changes. A second issue is the comparison of
+models. Dem\v{s}ar~\cite{demsar2006statistical} recommends non-parametric tests such as the Wilcoxon signed-rank
+test~\cite{wilcoxon1945individual} over repeated runs or data sets instead of comparing single numbers, because
+differences of a few tenths of a percent are often within the variation caused by the split or the random seed. On
+a saturated benchmark, where four models differ by two test URLs, this caution is essential. A third issue is
+interpretability. Lundberg et al.~\cite{lundberg2020local} introduced TreeSHAP, an exact and fast method to
+attribute the predictions of tree ensembles to individual features, and showed that aggregating local
+explanations reveals what a model relies on globally. Such attributions turn the question of shortcut learning
+into a measurable one: if most of the attribution goes to features that describe how a URL is written rather than
+what it points to, the model is relying on the format. The present study adopts all three practices: a fixed
+false-alarm budget, repeated runs with paired tests, and TreeSHAP attributions grouped by feature family.
 
-\textbf{PhiUSIIL.} The file contains 235,795 rows (235,370 unique URLs). We found that 36,935 of
-them also occur in LegitPhish; all of them are legitimate URLs, and together they cover 98.8\% of
-LegitPhish's legitimate class. We remove these URLs, leaving 198,435 URLs (100,520 phishing, 97,915
-legitimate) that are never used for training or threshold selection.
+\subsection{Summary and research gap}
+Table~\ref{tab:literature} compares representative studies with the present work. All earlier lexical
+detectors report high accuracy on random splits, and none audits the format of the two classes, applies
+format-changing edits to both classes, or fixes the false-alarm rate before measuring detection. The base
+study provides the data but leaves robustness to future work. The present study is, to our knowledge, the
+first to combine a format audit, a robustness benchmark with a fixed false-alarm budget, a training method
+that removes the format shortcut, and a validation on real and external URLs.
 
-\subsection{Splits, thresholds and metrics}
-The standard benchmark (Table~\ref{tab:standard}) uses a stratified 80/20 split of all 100,872 URLs
-(80,697 training, 20,175 test) with seed 42. The robustness experiments use the 99,572 URLs that carry an
-explicit scheme, with the same 80/20 protocol (19,915 test URLs); 10\% of the training portion (7,966 URLs)
-is held out as a validation set and the remaining 71,691 URLs are used for training. Because the robustness tests change the base rate, we do not use the default
-0.5 threshold. For every model we fix the decision threshold $\tau$ so that 1\% of the \emph{clean
-legitimate validation} URLs are flagged:
-\begin{equation}
-  \tau = Q_{0.99}\big(\{\,s(u) : u \in \mathcal{V}_{\text{legit}}\,\}\big),
-\end{equation}
-where $s(u)$ is the predicted phishing score and $Q_{0.99}$ the 99th percentile. This mimics how a
-deployed filter is tuned to a tolerable false-alarm rate. On the standard benchmark we report
-accuracy, precision, recall, F1 and ROC-AUC, with phishing as the positive class. For robustness we
-report the detection rate $\mathrm{DR}_a$ on each attack $a\in\mathcal{A}$, the false-alarm rate
-$\mathrm{FA}_v$ on each benign variation $v\in\mathcal{B}$, and the robust balanced accuracy
-\begin{equation}
-  \mathrm{RBA} = \tfrac12\Big(\tfrac{1}{|\mathcal{A}|}\textstyle\sum_{a}\mathrm{DR}_a
-               + 100 - \tfrac{1}{|\mathcal{B}|}\textstyle\sum_{v}\mathrm{FA}_v\Big),
-\end{equation}
-together with the threshold-free robust AUC (all attacked phishing vs.\ all varied legitimate URLs).
-On PhiUSIIL we report ROC-AUC, F1 and a \emph{format-matched} AUC that compares only the 1,052 phishing
-URLs written as HTTPS \texttt{www.} homepages with the legitimate URLs, which all share that format.
-
-%======================================================================
-\section{Shortcut Audit}
-%======================================================================
-Table~\ref{tab:audit} lists how often simple format attributes occur in each class and the test
-accuracy of a one-split decision tree that sees only that attribute. In LegitPhish, 99.99\% of the
-legitimate URLs use HTTPS, 99.24\% start with \texttt{www.} and 98.82\% have no path at all, while
-almost no phishing URL has these properties; 78.62\% of the phishing URLs use a raw IP address as
-the host. A depth-3 tree that sees only the scheme, the \texttt{www.} prefix and the presence of a path
-reaches 99.58\% accuracy, essentially the score of the full models in Table~\ref{tab:standard}.
-
-PhiUSIIL was collected with a different pipeline and contains far fewer IP hosts (0.60\%), yet after
-removing the shared URLs its legitimate class shows the same pattern: 100\% HTTPS, 100\%
-\texttt{www.}, 100\% empty path. The same three rules reach 99.44\%. Neither attribute is evidence of
-phishing in itself: legitimate sites serve inner pages, many are reachable without \texttt{www.}, and
-most phishing sites can obtain a certificate at no cost~\cite{apwg2019q1}.
-
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering
-\caption{Format attributes per class and the test accuracy of a classifier that uses only that attribute (\%).}
-\label{tab:audit}
-\setlength{\tabcolsep}{3pt}
+\caption{Comparison of representative phishing URL detection studies with the present work.
+Acc.: best reported accuracy on the study's own test data (--: not reported in a comparable form). Audit: the class-dependent URL format is
+examined. Robust: the model is tested on URLs whose format is changed. FA: a fixed false-alarm budget is used.}
+\label{tab:literature}
 \footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.9cm}rccc@{}}
+\toprule
+Study & Input / features & Model & Acc. (\%) & Audit & Robust & FA \\
+\midrule
+Ma et al.~\cite{ma2009beyond} (2009) & Lexical + host-based & Linear classifiers & up to 99 & No & No & No \\
+Mohammad et al.~\cite{mohammad2014predicting} (2014) & Rule-based features & Self-structuring NN & -- & No & No & No \\
+Bahnsen et al.~\cite{bahnsen2017classifying} (2017) & Raw URL characters & LSTM & 98.7 & No & No & No \\
+Jain and Gupta~\cite{jain2018towards} (2018) & Client-side URL and page & Random Forest & 99.09 & No & No & No \\
+Sahingoz et al.~\cite{sahingoz2019machine} (2019) & NLP features of the URL & Random Forest & 97.98 & No & No & No \\
+Rao and Pais~\cite{rao2019detection} (2019) & URL, source code, third party & Random Forest & 99.31 & No & No & No \\
+Aljofey et al.~\cite{aljofey2020effective} (2020) & Raw URL characters & Character CNN & 95.02 & No & No & No \\
+Potpelwar et al.~\cite{potpelwar2025legitphish} (2025) & 16 lexical features (dataset) & -- & -- & No & No & No \\
+\textbf{This work} & 16 lexical + 29 suspicious-domain & RF, GB, XGBoost, LightGBM, CNN & 99.95 & Yes & Yes & Yes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================
+\section{Materials and Methods}\label{sec:method}
+%======================================================================
+\subsection{Reproduction of the base study}\label{sec:base}
+The base study~\cite{potpelwar2025legitphish} publishes the data and the feature algorithm, and the standard
+way to use it is to train a supervised classifier on the 16 features and test it on a held-out split. We
+reproduced this protocol exactly. All 100,872 unique labelled URLs were split into 80\% training and 20\%
+test data, stratified by class, with the random seed fixed to 42. Two widely used classifiers for these
+features, Random Forest and Gradient Boosting, served as the reproduced baselines, and two stronger gradient
+boosting libraries, XGBoost and LightGBM, were added. We report accuracy, precision, recall, F1 and ROC-AUC
+on the test set. This reproduction answers the first part of RQ1: whether the reported level of accuracy can
+be obtained. The rest of the methodology tests what lies behind that accuracy.
+
+\subsection{Datasets and sample size}\label{sec:data}
+\textbf{LegitPhish.} The released file contains 101,219 rows. We removed one row without a label and all
+duplicate URLs, which leaves 100,872 URLs (63,492 phishing and 37,380 legitimate). The robustness
+experiments rewrite URLs and therefore need an explicit scheme; 99,572 URLs (62,192 phishing and 37,380
+legitimate) satisfy this condition. These URLs were split 80/20 into a training pool and a test set of
+19,915 URLs (12,439 phishing and 7,476 legitimate). From the training pool, 10\% (7,966 URLs) was held out as
+a validation set for threshold selection, and the remaining 71,691 URLs were used for training.
+
+\textbf{PhiUSIIL.} The file contains 235,795 rows and 235,370 unique URLs. We found that 36,935 of them also
+occur in LegitPhish, all of them legitimate; together they cover 98.8\% of the legitimate class of
+LegitPhish. We removed these shared URLs, leaving 198,435 URLs (100,520 phishing and 97,915 legitimate). This
+set was never used for training or threshold selection and serves only as an external test.
+
+\textbf{Justification of the sample size.} We used every available URL instead of a subsample, for three
+reasons. First, the format shortcut is a property of how the whole collection was assembled, and a
+subsample could hide or exaggerate it. Second, the robustness metrics are rates measured separately on the
+phishing and the legitimate test URLs. With 12,439 phishing and 7,476 legitimate test URLs, the half-width of
+a 95\% confidence interval for a rate of 50\% is at most 0.9 and 1.1 percentage points, respectively, so a
+difference of 41 points cannot be explained by sampling error. Third, the external test on 198,435 PhiUSIIL
+URLs measures generalisation on data from a different collection pipeline, which a small subsample could not
+do reliably. The proposed method enlarges the training set: with two randomised copies per URL, the models
+are trained on 215,073 rows, three times the 71,691 original training URLs. Section~\ref{sec:res-defences}
+compares one and two copies to justify this choice.
+
+\subsection{Preprocessing and feature verification}\label{sec:prep}
+Because the robustness experiments create new URLs, the 16 features had to be recomputed from the URL string
+rather than read from the file. We implemented the published feature algorithm and compared our values
+with the stored ones for every row. Our implementation matches 99.94\% of all entries; the remaining
+differences concern a handful of URLs with unusual host names and do not affect any result. All 29 proposed
+features were also recomputed from the raw URLs of the 100,872 rows and matched their stored values exactly.
+URL entropy follows the Shannon definition~\cite{shannon1948mathematical},
+\begin{equation}
+  H(u) = -\sum_{c\in\Sigma(u)} p_u(c)\,\log_2 p_u(c),
+  \label{eq:entropy}
+\end{equation}
+where $\Sigma(u)$ is the set of characters in the URL $u$ and $p_u(c)$ the relative frequency of character
+$c$. No feature uses the label, the page content or a network lookup, so the same code runs unchanged in
+the experiments and in the deployed service.
+
+\subsection{Format audit}\label{sec:audit-method}
+To answer RQ1 directly, we measured how often six simple format attributes occur in each class: an HTTPS
+scheme, a \texttt{www.} prefix, a non-trivial path, a completely empty path, a raw IP address as host and an
+explicit port. For each attribute we trained a one-split decision tree that sees only that attribute and
+recorded its test accuracy. We also trained a depth-3 tree that sees only the first three attributes. If such
+trivial rules reach the accuracy of the full models, the benchmark can be solved without any evidence of
+phishing.
+
+\subsection{Suspicious-domain features}\label{sec:features}
+To give the models evidence that does not depend on the format, we designed 29 features that describe the
+host and the domain name, grouped into seven families. The \emph{IP} family flags a raw IPv4, IPv6,
+hexadecimal or decimal host. The \emph{login} family (six features) counts credential-related words such as
+\textit{login}, \textit{verify} and \textit{account} in the host and path, flags password words and
+server-side form scripts, and marks URLs that combine a login word with another warning sign. The
+\emph{misleading-subdomain} family (six features) measures subdomain depth, length and entropy and flags
+TLD-like tokens, as in \texttt{paypal.com.example.xyz}, and random-looking labels. The \emph{brand} family
+(five features) flags 52 frequently targeted brand names that appear outside the brand's own registered
+domain, and typosquatting. A domain token $t$ is a typosquat of a brand $b$ when their Levenshtein
+distance~\cite{levenshtein1966binary}, the minimum number of single-character insertions, deletions or
+substitutions that turn one string into the other, is small but not zero,
+\begin{equation}
+  \mathrm{typo}(t,b) = \mathbb{1}\big[\,1 \le d_{\mathrm{Lev}}(t,b) \le k(b)\,\big],\qquad
+  k(b)=\begin{cases}1, & |b|\le 6,\\ 2, & |b|>6,\end{cases}
+  \label{eq:typo}
+\end{equation}
+so that short brand names, for which two edits would match many unrelated words, allow only one edit. This
+captures registrations such as \texttt{metamsk} for \texttt{metamask}, which are common in
+practice~\cite{szurdi2014long}. The
+\emph{hosting} family (two features) flags free website builders and risky top-level domains, and the
+\emph{obfuscation} family (eight features) covers punycode, the \texttt{@} user-information trick, explicit
+ports, URL shorteners, percent-encoding, double slashes, and the digit ratio and hyphen count of the host.
+Finally, the Suspicious Domain Risk Score summarises 16 binary indicators $b_j$ with fixed weights $w_j$,
+\begin{equation}
+  \mathrm{SDRS}(u) = 100\cdot\frac{\sum_{j=1}^{16} w_j\, b_j(u)}{\sum_{j=1}^{16} w_j},
+  \label{eq:sdrs}
+\end{equation}
+where the weights were set by the author before any model was trained, from 3 for a URL shortener to 20 for
+a raw IP host. All word lists were fixed before training and are released with the code.
+
+\subsection{Mixed format-randomised training}\label{sec:frt}
+Let $\mathcal{D}=\{(u_i,y_i)\}_{i=1}^{n}$ be the training set, where $y_i=1$ denotes phishing. A format
+transform $T$ rewrites a URL in three independent steps: it chooses the scheme \texttt{http} or
+\texttt{https} with probability 0.5 each; it adds or removes the \texttt{www.} prefix with probability 0.5
+each; and it replaces the path by an empty path with probability 1/3, a single slash with probability 1/6,
+or a full path with probability 1/2. For a phishing URL the full path is its original path, and before the
+transform a raw IP host is replaced, with probability 0.8, by a domain name taken from domain-based phishing
+URLs of the training set, as an attacker would register a domain. For a legitimate URL the full path is a
+random inner page built from a vocabulary used only for training. The label is never changed. Because both
+classes receive the \emph{same} distribution of formats, the format carries no information about the label in
+the transformed copies. Two ways of using the copies are compared,
+\begin{align}
+  \text{pure FRT:}\quad  & \mathcal{D}' = T_1(\mathcal{D}) \cup T_2(\mathcal{D}), \label{eq:pure}\\
+  \text{mixed FRT:}\quad & \mathcal{D}' = \mathcal{D} \cup \textstyle\bigcup_{k=1}^{K} T_k(\mathcal{D}), \qquad K\in\{1,2\}, \label{eq:mixed}
+\end{align}
+where $T_k$ are independent random draws. Pure FRT removes the format signal completely. Mixed FRT keeps the
+original URLs, so the model may still use the format where it is genuinely informative, but it must also
+classify the copies in which the format is uninformative. This follows the principle of training on original
+and counterfactually revised data~\cite{kaushik2020learning}. The proposed configuration, D6, is mixed FRT with
+$K=2$ together with the 29 suspicious-domain features. Fig.~\ref{fig:frt} illustrates it.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw=black!65, rounded corners=3pt, align=center, minimum height=1.0cm, fill=black!3},
+  key/.style={box, fill=green!10, draw=green!45!black},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, black!70}]
+\node[box, text width=6.2cm] (u) {Training URL, label kept\\{\small\texttt{http://1.2.3.4/login.php}}};
+\node[box, below=0.9cm of u, text width=4.0cm] (c1) {Copy 1\\{\scriptsize\texttt{https://www.payfix.top}}};
+\node[box, left=0.25cm of c1, text width=4.0cm] (c0) {Original\\{\scriptsize\texttt{http://1.2.3.4/login.php}}};
+\node[box, right=0.25cm of c1, text width=4.0cm] (c2) {Copy 2\\{\scriptsize\texttt{http://payfix.top/login.php}}};
+\node[key, below=0.9cm of c1, text width=12.2cm] (d) {Training set = originals + two copies, for both classes, with the same random formats};
+\draw[arr] (u.south) -- ++(0,-0.35) -| (c0.north);
+\draw[arr] (u.south) -- (c1.north);
+\draw[arr] (u.south) -- ++(0,-0.35) -| (c2.north);
+\draw[arr] (c0.south) -- (c0.south |- d.north);
+\draw[arr] (c1.south) -- (d.north);
+\draw[arr] (c2.south) -- (c2.south |- d.north);
+\end{tikzpicture}
+\caption{Mixed format-randomised training with two copies (D6). Each copy draws a random scheme,
+\texttt{www.} prefix and path; the example domain is illustrative.}
+\label{fig:frt}
+\end{figure}
+
+\subsection{Robustness benchmark}\label{sec:benchmark}
+The benchmark answers RQ2. All its URLs are derived from the held-out test set, so no test URL or test
+domain name is seen in training. Table~\ref{tab:benchmark} lists the tests. Five attacker edits are applied
+to every phishing test URL; they are cheap and realistic, because certificates are free, domain names are
+inexpensive and a homepage link costs nothing. Four benign variations are applied to every legitimate test
+URL; they represent ordinary legitimate links, because real sites serve inner pages, plain HTTP and hosts
+without \texttt{www.}. Inner-page paths for L1 and L4 use templates and a vocabulary that never appear in
+training, and the domain names used in P2, P4 and P5 come from test-set phishing URLs whose names do not
+occur in training.
+
+\begin{table}[!htbp]
+\centering
+\caption{Tests of the robustness benchmark. Every test is applied to all phishing (P) or legitimate (L)
+URLs of the held-out test set.}
+\label{tab:benchmark}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Test & Change & Example \\
+\midrule
+P0 & Unmodified phishing URL & \texttt{http://77.37.96.100/z/spc} \\
+P1 & Free HTTPS & \texttt{https://77.37.96.100/z/spc} \\
+P2 & Registered domain instead of IP & \texttt{http://stellarsway.shop/z/spc} \\
+P3 & Bare homepage & \texttt{http://77.37.96.100} \\
+P4 & P1 + P2 + \texttt{www.} & \texttt{https://www.stellarsway.shop/z/spc} \\
+P5 & P4 + P3 (full mimicry) & \texttt{https://www.stellarsway.bond} \\
+\midrule
+L0 & Unmodified legitimate URL & \texttt{https://www.christinekohut.com} \\
+L1 & Inner page & \texttt{https://www.christinekohut.com/shop/item} \\
+L2 & Plain HTTP & \texttt{http://www.christinekohut.com} \\
+L3 & Without \texttt{www.} & \texttt{https://christinekohut.com} \\
+L4 & Inner page over HTTP & \texttt{http://www.christinekohut.com/help/recipes} \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Evaluation metrics and decision threshold}\label{sec:metrics}
+On the standard benchmark we report accuracy, precision, recall, F1 and ROC-AUC~\cite{fawcett2006introduction}
+with phishing as the positive class. With true positives $TP$, false positives $FP$ and false negatives $FN$,
+\begin{equation}
+  \mathrm{Precision}=\frac{TP}{TP+FP},\qquad
+  \mathrm{Recall}=\frac{TP}{TP+FN},
+  \label{eq:pr}
+\end{equation}
+\begin{equation}
+  F_1=\frac{2\cdot\mathrm{Precision}\cdot\mathrm{Recall}}{\mathrm{Precision}+\mathrm{Recall}}.
+  \label{eq:f1}
+\end{equation}
+The default threshold of 0.5 is not a fair basis for comparing models, because the predicted probabilities of
+different classifiers and training strategies are not calibrated to the same scale: at 0.5, for example, the
+standard models flag about 0.1\% of clean legitimate URLs and the proposed models about 1.5--2.5\%, so they would
+be compared at different false-alarm rates. Instead, the decision threshold $\tau$ of every model is fixed so
+that the same 1\% of the clean legitimate validation URLs are flagged,
+\begin{equation}
+  \tau = Q_{0.99}\big(\{\,s(u) : u \in \mathcal{V}_{\mathrm{legit}}\,\}\big),
+  \label{eq:threshold}
+\end{equation}
+where $s(u)$ is the predicted phishing probability and $Q_{0.99}$ the 99th percentile. This compares detectors
+at a fixed false-positive rate, i.e.\ at one operating point of the ROC curve~\cite{fawcett2006introduction},
+and mimics how a deployed filter is tuned to a tolerable false-alarm rate, which is critical in security
+settings where false alarms are costly~\cite{sommer2010outside}. The threshold is chosen on validation data only
+and then applied unchanged to all test sets. As a sensitivity analysis, all main results for standard and
+proposed training are also reported at the default threshold of 0.5 (Section~\ref{sec:res-validation}). For each attacker edit $a\in\mathcal{A}=\{P1,\dots,P5\}$
+we measure the detection rate $\mathrm{DR}_a$, the share of edited phishing URLs with $s(u)>\tau$. For each
+benign variation $v\in\mathcal{B}=\{L1,\dots,L4\}$ we measure the false-alarm rate $\mathrm{FA}_v$, the share of
+varied legitimate URLs with $s(u)>\tau$. The robust balanced accuracy averages the two sides, in analogy to
+balanced accuracy,
+\begin{equation}
+  \mathrm{RBA} = \frac{1}{2}\left(\frac{1}{|\mathcal{A}|}\sum_{a\in\mathcal{A}}\mathrm{DR}_a
+               \;+\; 100 - \frac{1}{|\mathcal{B}|}\sum_{v\in\mathcal{B}}\mathrm{FA}_v\right).
+  \label{eq:rba}
+\end{equation}
+An RBA of 50\% is the score of a model that labels every URL as phishing, or every URL as legitimate. On
+PhiUSIIL we report ROC-AUC, F1 and a \emph{format-matched} AUC that compares only the 1,052 phishing URLs written
+as HTTPS \texttt{www.} homepages with the legitimate URLs, all of which share that format.
+
+\subsection{Classifiers and their selection}\label{sec:models}
+Random Forest~\cite{breiman2001random} and Gradient Boosting~\cite{friedman2001greedy} were selected because they
+are the standard classifiers for tabular phishing URL features and are needed to reproduce the base benchmark.
+XGBoost~\cite{chen2016xgboost} and LightGBM~\cite{ke2017lightgbm} were added because they are the strongest
+gradient-boosting libraries for tabular data and are widely used in recent phishing studies; they test whether
+a more powerful learner avoids the shortcut. A character-level convolutional network~\cite{zhang2015character,aljofey2020effective}
+with filter widths 3, 5 and 7 on the first 160 characters of the URL was added because it learns from the raw
+string and needs no features; it tests whether the shortcut is specific to tree models. All tree models were
+implemented with scikit-learn~\cite{pedregosa2011scikit} and the respective libraries, with the settings in
+Table~\ref{tab:hyper}. The settings were fixed before the robustness experiments and were not tuned on any
+test set.
+
+\begin{table}[!htbp]
+\centering
+\caption{Classifier settings, identical for all training strategies.}
+\label{tab:hyper}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Model & Settings \\
+\midrule
+Random Forest & 300 trees, square-root feature sampling \\
+Gradient Boosting & 300 trees, learning rate 0.1, depth 3 \\
+XGBoost & 400 trees, learning rate 0.1, depth 6, row/column sample 0.9 \\
+LightGBM & 400 trees, learning rate 0.05, 63 leaves, row/column sample 0.9 \\
+Character CNN & embedding 32, filter widths 3/5/7, 2 epochs, 160 characters \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Experimental design}\label{sec:design}
+The experiments were run in five stages, each answering a different question, as summarised in
+Table~\ref{tab:stages}. Stage E1 reproduces the base benchmark. Stage E2 audits the format of both datasets.
+Stage E3 measures the standard models on the robustness benchmark. Stage E4 compares seven training
+strategies: D0 is standard training on the 16 features; D1 adds the 29 features; D2 gives the model only the
+host name, without scheme or path; D3 and D4 use pure FRT without and with the 29 features; and D5 and D6 use
+mixed FRT with $K=1$ and $K=2$ copies and the 29 features. The strategies differ in one factor at a time, so that
+the effect of the features, of removing the format and of keeping the clean data can be separated. Stage E5
+validates the results: it re-runs D0 and D6 from scratch, tests them on real URLs that break the format pattern
+and on PhiUSIIL, repeats D0, D1, D4 and D6 with three seeds (42, 1 and 2) for all four tree models, applies
+two-sided Wilcoxon signed-rank tests~\cite{wilcoxon1945individual,demsar2006statistical} to the 12 paired
+results, and explains the models with exact TreeSHAP attributions~\cite{lundberg2020local}. Each seed changes
+the split, the attacker and benign variations and the augmentation.
+
+\begin{table}[!htbp]
+\centering
+\caption{Experimental stages and their purpose.}
+\label{tab:stages}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+Stage & Purpose & Data and models & RQ \\
+\midrule
+E1 & Reproduce the base benchmark & LegitPhish 80/20, RF, GB, XGBoost, LightGBM & RQ1 \\
+E2 & Find format cues that separate the classes & LegitPhish and PhiUSIIL, single-attribute trees & RQ1 \\
+E3 & Test standard models under realistic changes & Robustness benchmark, D0 & RQ2 \\
+E4 & Compare training strategies D0--D6 & Benchmark and PhiUSIIL, four tree models and CNN & RQ3 \\
+E5 & Validate the accuracy change & Re-run, real URL subgroups, PhiUSIIL, 3 seeds, Wilcoxon, TreeSHAP & RQ2, RQ3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================
+\section{Results}\label{sec:results}
+%======================================================================
+\subsection{Reproduction of the base benchmark}\label{sec:res-standard}
+Table~\ref{tab:standard} shows the reproduced benchmark. All four models exceed 99.95\% accuracy and
+99.99\% ROC-AUC, and they make between 9 and 11 errors out of 20,175 test URLs. The level of accuracy
+reported in the literature is therefore fully reproduced. At the same time, the differences between the
+models amount to two test URLs and do not show which detector is better.
+
+\begin{table}[!htbp]
+\centering
+\caption{Reproduced standard benchmark on LegitPhish: stratified 80/20 split, 16 published features,
+default threshold 0.5 (\%). FP and FN are counts of false positives and false negatives.}
+\label{tab:standard}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Model & Accuracy & Precision & Recall & F1 & ROC-AUC & FP & FN \\
+\midrule
+Random Forest (baseline) & 99.95 & 99.92 & 99.99 & 99.96 & 99.99 & 10 & 1 \\
+Gradient Boosting (baseline) & 99.95 & 99.95 & 99.97 & 99.96 & 99.99 & 6 & 4 \\
+XGBoost & 99.96 & 99.94 & 99.99 & 99.96 & 99.99 & 8 & 1 \\
+LightGBM & 99.96 & 99.94 & 99.98 & 99.96 & 99.99 & 7 & 2 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Format audit}\label{sec:res-audit}
+Table~\ref{tab:audit} answers RQ1. In LegitPhish, 99.99\% of the legitimate URLs use HTTPS, 99.24\% start with
+\texttt{www.} and 98.82\% have no path at all, whereas almost no phishing URL has these properties and 78.62\% of
+the phishing URLs use a raw IP address as host. A depth-3 tree that sees only the scheme, the \texttt{www.}
+prefix and the presence of a path reaches 99.58\% accuracy, almost the score of the full models. PhiUSIIL was
+collected with a different pipeline and contains few IP hosts (0.60\% of phishing URLs), yet after removing
+the shared URLs its legitimate class shows the same pattern: 100\% HTTPS, 100\% \texttt{www.} and 100\% empty
+path. The same three rules reach 99.44\%. None of these attributes is evidence of phishing: legitimate sites
+serve inner pages and are reachable without \texttt{www.}, and phishing sites obtain certificates at no cost.
+
+\begin{table}[!htbp]
+\centering
+\caption{Share of URLs with each format attribute per class, and the test accuracy of a decision tree that
+uses only that attribute (\%).}
+\label{tab:audit}
+\small
+\begin{adjustbox}{max width=\textwidth}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
  & \multicolumn{3}{c}{LegitPhish} & \multicolumn{3}{c}{PhiUSIIL} \\
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}
-Attribute & Phish & Legit & Acc. & Phish & Legit & Acc. \\
+Attribute & Phishing & Legitimate & Accuracy & Phishing & Legitimate & Accuracy \\
 \midrule
 Scheme is HTTPS & 5.65 & 99.99 & 96.50 & 48.63 & 100.00 & 75.54 \\
 Host starts with \texttt{www.} & 0.53 & 99.24 & 99.39 & 41.52 & 100.00 & 78.76 \\
 Non-trivial path & 99.49 & 1.05 & 99.29 & 27.14 & 0.00 & 62.86 \\
-Empty path (no `/') & 0.00 & 98.82 & 99.55 & 40.30 & 100.00 & 79.36 \\
+Empty path & 0.00 & 98.82 & 99.55 & 40.30 & 100.00 & 79.36 \\
 Raw IP address as host & 78.62 & 0.00 & 86.52 & 0.60 & 0.00 & 50.66 \\
 Explicit port & 65.81 & 0.00 & 78.58 & 0.03 & 0.00 & 50.66 \\
 Depth-3 tree on the first three & -- & -- & 99.58 & -- & -- & 99.44 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
-\begin{table}[t]
-\centering
-\caption{Standard benchmark: LegitPhish, stratified 80/20 split, 16 published features (\%).}
-\label{tab:standard}
-\setlength{\tabcolsep}{2.6pt}
-\footnotesize
-\begin{tabular}{@{}lrrrrrrr@{}}
-\toprule
-Model & Acc. & Prec. & Rec. & F1 & AUC & FP & FN \\
-\midrule
-Random Forest (baseline) & 99.95 & 99.92 & 99.99 & 99.96 & 99.993 & 10 & 1 \\
-Gradient Boosting (baseline) & 99.95 & 99.95 & 99.97 & 99.96 & 99.999 & 6 & 4 \\
-XGBoost (added) & 99.96 & 99.94 & 99.99 & 99.96 & 99.999 & 8 & 1 \\
-LightGBM (added) & 99.96 & 99.94 & 99.98 & 99.96 & 99.999 & 7 & 2 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\subsection{Standard models under realistic changes}\label{sec:res-robust}
+Fig.~\ref{fig:pertest} shows the benchmark for XGBoost, the strongest standard model. The standard model (D0)
+still detects 92\% or more of the phishing URLs under any single attacker edit (P1 to P4), but only 9.6\% under
+full mimicry (P5), where the phishing URL looks exactly like a legitimate homepage. The larger failure is on the
+legitimate side: the model flags 92.5\% of legitimate inner pages (L1), every inner page served over HTTP (L4),
+56.5\% of plain-HTTP homepages (L2) and 25.1\% of homepages without \texttt{www.} (L3). Averaged over the edits,
+the detection rate is 80.3\% and the false-alarm rate is 68.5\%, which gives an RBA of 55.9\% by
+Eq.~(\ref{eq:rba}). For Random Forest, Gradient Boosting and LightGBM the false-alarm rate on legitimate
+variations is even higher, and their RBA is 43.2\%, 51.0\% and 45.5\% (Table~\ref{tab:main}). In other words,
+the models have learned that a legitimate URL is an HTTPS \texttt{www.} homepage, and almost everything else is
+labelled phishing.
 
-%======================================================================
-\section{Method}
-%======================================================================
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[
-  font=\footnotesize,
-  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=0.95cm, text width=2.55cm, fill=black!3},
-  hl/.style={box, fill=green!8, draw=green!50!black},
-  arr/.style={-{Stealth[length=2mm]}, black!70}]
-\node[box] (data) {Training URLs\\(LegitPhish, 80\%)};
-\node[hl, right=0.45cm of data] (frt) {Mixed \FRT{}:\\clean + $K$ randomised\\copies per URL};
-\node[hl, right=0.45cm of frt] (feat) {16 lexical +\\29 suspicious-domain\\features + SDRS};
-\node[box, right=0.45cm of feat] (model) {Classifier\\(RF, GB, XGB,\\LGBM, char-CNN)};
-\node[box, right=0.45cm of model] (thr) {Threshold at 1\%\\false alarms on\\validation legit};
-\node[box, below=0.55cm of frt, text width=5.9cm, xshift=1.55cm] (bench) {Robustness benchmark (held-out URLs): attacker edits P1--P5, benign variations L1--L4};
-\node[box, right=0.45cm of bench, text width=5.2cm] (phi) {External test: unseen PhiUSIIL URLs, incl.\ format-matched phishing};
-\draw[arr] (data) -- (frt); \draw[arr] (frt) -- (feat); \draw[arr] (feat) -- (model); \draw[arr] (model) -- (thr);
-\coordinate (j) at ($(thr.south)+(0,-0.22)$);
-\draw[black!70] (thr.south) -- (j);
-\draw[arr] (j) -| (bench.north);
-\draw[arr] (j) -| (phi.north);
-\end{tikzpicture}
-\caption{Overview of the proposed pipeline. Green boxes are the contributions; evaluation always uses held-out URLs and a fixed false-alarm budget.}
-\label{fig:overview}
-\end{figure*}
-
-Fig.~\ref{fig:overview} summarises the pipeline. It has two components: features that describe the
-domain itself, and a training procedure that stops the classifier from relying on the URL format.
-
-\subsection{Suspicious-domain features}
-We add 29 features computed from the URL string alone, grouped into seven families.
-\emph{IP} flags a raw IPv4/IPv6, hexadecimal or decimal host.
-\emph{Login} (6) counts credential-related words (e.g., \textit{login}, \textit{verify}, \textit{account})
-in the host and path, flags password words and server-side form scripts, and marks URLs that combine a
-login word with another warning sign.
-\emph{Misleading subdomain} (6) measures subdomain depth, length and character entropy, and flags TLD-like
-tokens (\texttt{paypal.com.example.xyz}) or random-looking labels.
-\emph{Brand} (5) flags 52 well-known brand names that appear in the subdomain, path or
-registered domain of a site that does not belong to the brand, and typosquatting, i.e., a domain token
-within one or two edits of a brand name~\cite{szurdi2014long}.
-\emph{Hosting} (2) flags free website builders and hosting platforms and risky TLDs.
-\emph{Obfuscation} (8) covers punycode, the \texttt{@} user-info trick, explicit ports, URL shorteners,
-percent-encoding, double slashes and the digit ratio and hyphen count of the host.
-Finally, the \emph{Suspicious Domain Risk Score} is a weighted sum of 16 binary indicators,
-\begin{equation}
-  \mathrm{SDRS}(u) = 100 \cdot \frac{\sum_j w_j\, b_j(u)}{\sum_j w_j},
-\end{equation}
-with hand-set weights $w_j$ between 3 (e.g., shortener) and 20 (IP host). On LegitPhish its mean is
-15.3 for phishing and 0.07 for legitimate URLs.
-The brand, keyword, hosting, shortener and TLD lists were compiled by the authors from brands and
-services that are frequent phishing targets, were fixed before any model was trained, and are released
-with the code. No feature uses the label, page content or a network lookup.
-Fig.~\ref{fig:featbars} shows, for each of the 20 binary indicators that fire on LegitPhish, the
-share of flagged URLs that are phishing. Sixteen of them flag phishing in at least 90\% of cases;
-typosquatting is the weakest (52\% of 56 URLs).
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figures/fig_feature_bars.pdf}
-\caption{Share of LegitPhish URLs flagged by each binary suspicious-domain indicator that are phishing; $n$ is the number of flagged URLs. The \texttt{@} indicator never fires and is omitted.}
-\label{fig:featbars}
-\end{figure}
-
-\subsection{Format-randomised training}
-\begin{figure}[t]
-\centering
-\resizebox{\columnwidth}{!}{%
-\begin{tikzpicture}[
-  font=\scriptsize,
-  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=0.8cm, fill=black!3},
-  good/.style={box, fill=green!8, draw=green!50!black},
-  arr/.style={-{Stealth[length=1.6mm]}, black!70}]
-\node[box, text width=8.4cm] (u) {Training URL $u$ with label $y$, e.g.\ \texttt{http://203.0.113.7/paypal/login.php} (phishing)};
-\node[box, below=0.5cm of u, text width=2.0cm] (c0) {Original $u$\\(kept unchanged)};
-\node[box, right=0.25cm of c0, text width=2.7cm] (c1) {Copy $T_1(u)$\\\texttt{https://www.pay-}\\\texttt{verify.top}};
-\node[box, right=0.25cm of c1, text width=2.9cm] (c2) {Copy $T_2(u)$\\\texttt{http://pay-verify.top}\\\texttt{/paypal/login.php}};
-\node[good, below=0.55cm of c1, text width=8.4cm] (d) {Mixed training set $\mathcal{D}'=\mathcal{D}\cup T_1(\mathcal{D})\cup T_2(\mathcal{D})$: every copy keeps label $y$, and legitimate URLs are transformed with the same distribution};
-\node[box, below=0.4cm of d, text width=8.4cm] (m) {Features (16 lexical + 29 suspicious-domain) $\rightarrow$ classifier};
-\draw[arr] (u.south) -- ++(0,-0.2) -| (c0.north);
-\draw[arr] (u.south) -- (c1.north);
-\draw[arr] (u.south) -- ++(0,-0.2) -| (c2.north);
-\draw[arr] (c0.south) -- (c0.south |- d.north);
-\draw[arr] (c1.south) -- (d.north);
-\draw[arr] (c2.south) -- (c2.south |- d.north);
-\draw[arr] (d) -- (m);
-\end{tikzpicture}}
-\caption{Mixed format-randomised training ($K=2$). Each copy draws a random scheme, \texttt{www.} prefix and path; an IP host may be replaced by a registered-looking domain. The example domain is illustrative.}
-\label{fig:frt}
-\end{figure}
-
-Fig.~\ref{fig:frt} illustrates the procedure. Let $\mathcal{D}=\{(u_i,y_i)\}$ be the training set. A format transform $T$ re-writes a URL by
-(i) choosing the scheme \texttt{http} or \texttt{https} with probability 0.5 each, (ii) adding or removing the
-\texttt{www.} prefix with probability 0.5 each, and (iii) replacing the path by an empty path (probability
-1/3), a single slash (1/6), or a full path (1/2). For phishing URLs the full path is the original one, and
-before the transform the IP host is replaced, with probability 0.8, by a domain name drawn from
-domain-based phishing URLs of the training set, as an attacker would register a domain. For legitimate
-URLs the full path is a random inner page built from a training-only vocabulary. Because both classes
-receive the \emph{same} distribution of formats, the format no longer carries label information. We
-compare two ways of using the transformed data:
-\begin{align}
-  \text{pure \FRT{}:}\quad & \mathcal{D}' = \textstyle\bigcup_{k=1}^{2} T_k(\mathcal{D}), \\
-  \text{mixed \FRT{}:}\quad & \mathcal{D}' = \mathcal{D} \cup \textstyle\bigcup_{k=1}^{K} T_k(\mathcal{D}),\quad K\in\{1,2\},
-\end{align}
-where $T_k$ are independent random draws. Pure \FRT{} removes the format signal entirely; mixed \FRT{}
-keeps the clean URLs, so the model may still use format cues where they are genuinely informative, but
-must also succeed when they are uninformative. The proposed configuration (D6) is mixed \FRT{} with
-$K{=}2$ and the suspicious-domain features.
-
-\subsection{Robustness benchmark}
-All benchmark URLs are derived from the held-out test set. The attacker edits applied to phishing
-URLs are: P1 switch to HTTPS; P2 replace a raw IP host by a registered domain name taken from
-test-set phishing URLs whose names do not occur in training; P3 strip the URL to a bare homepage in
-exactly the legitimate format (no trailing slash); P4 combine P1, P2 and a \texttt{www.} prefix; P5 combine
-P4 and P3 (full mimicry). The benign variations applied to legitimate URLs are: L1 an inner page,
-L2 plain HTTP, L3 no \texttt{www.}, L4 an inner page over HTTP. Inner-page paths in L1 and L4 use templates
-and a vocabulary that never appear in training. P0 and L0 denote the unmodified test URLs.
-
-\subsection{Compared strategies and models}
-We compare seven training strategies: D0 standard training on the 16 features; D1 adds the 29
-features; D2 sees only the host name, without scheme or path; D3 and D4 use pure \FRT{} without and with
-the features; D5 and D6 use mixed \FRT{} with $K{=}1$ and $K{=}2$ and the features. Each strategy is applied
-to Random Forest and Gradient Boosting (the two baselines) and XGBoost and LightGBM (two additional
-ensembles) using scikit-learn~\cite{pedregosa2011scikit} and the respective libraries, and to a
-character-level CNN with filter widths 3, 5 and 7 on the first 160 characters of the URL.
-
-%======================================================================
-\section{Results}\label{sec:results}
-%======================================================================
-\subsection{The standard benchmark is saturated}
-Table~\ref{tab:standard} reproduces the usual picture: all four models exceed 99.95\% accuracy and 99.99\%
-ROC-AUC on the LegitPhish test set, making between 9 and 11 errors out of 20,175 URLs. The differences
-between models are within a handful of URLs and say little about which detector is better.
-
-\subsection{Standard models fail under realistic variation}
-Fig.~\ref{fig:pertest} breaks the benchmark down for XGBoost. The standard model (D0) still detects
-92--100\% of the phishing URLs under any single edit (P1--P4), but only 9.6\% when the edits are combined
-into a full mimicry of the legitimate format (P5). At the same time it flags 92.5\% of legitimate inner
-pages, every inner page served over HTTP and 56.5\% of plain-HTTP homepages, the opposite error. With the proposed mixed \FRT{} (D6) the same model detects 97.5--99.6\% of the phishing URLs under single
-edits and 41.3\% under full mimicry, and flags at most 11.4\% of the legitimate URLs in any variation. Table~\ref{tab:main} shows that
-this holds for all four models: RBA is between 43.2\% and 55.9\%. Adding the 29 features alone (D1) does
-not help (43.3--51.4\%), because the format cues still dominate. The character-level CNN behaves the same
-way (Table~\ref{tab:cnn}): with standard training it flags 98.5\% of the legitimate variations and reaches
-an RBA of 41.5\%.
-
-\begin{figure*}[t]
+\begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_pertest.pdf}
-\caption{Per-test results for XGBoost at the 1\% false-alarm budget (seed 42). Left: share of phishing URLs
-detected after each attacker edit. Right: share of legitimate URLs flagged after each benign variation.
-P0/L0 are the unmodified test URLs.}
+\caption{Per-test results for XGBoost at the 1\% false-alarm budget (seed 42). Left: phishing URLs detected
+after each attacker edit. Right: legitimate URLs flagged after each benign variation. P0 and L0 are the
+unmodified test URLs.}
 \label{fig:pertest}
-\end{figure*}
+\end{figure}
 
-\begin{table*}[t]
+\subsection{Validation of the accuracy drop}\label{sec:res-validation}
+The fall from 99.95\% accuracy to an RBA close to 50\% is large, so we tested four explanations other than
+shortcut learning: an error in the code, an artefact of the decision threshold, an artefact of the synthetic
+edits, and a property of LegitPhish alone. First, it is important to note that the two numbers are measured on
+different URLs. Accuracy is measured on the unmodified test URLs (P0 and L0), on which the same D0 model at the
+same threshold still reaches 99.61\%. RBA is measured on the edited and varied URLs (P1 to P5 and L1 to L4), which
+were built to break the format pattern while keeping the label. A model that has learned the format behaves like a
+constant classifier on such URLs, and an RBA near 50\% is exactly the score of a constant classifier.
+
+\textbf{Re-run from scratch.} We re-implemented the evaluation in a separate script and re-trained D0 and D6 for
+all four classifiers with the same three seeds, recording every result at both the 1\% false-alarm threshold and
+the default threshold of 0.5 (Table~\ref{tab:validation}). At the 1\% false-alarm threshold the re-run reproduces
+the reported mean RBA of every model to within 0.2 points (50.2\% for D0 and 91.1\% for D6 on average), and the
+clean accuracy of D0 is again above 99.9\% at the default threshold. The drop is therefore not a coding error or
+a lucky split.
+
+\textbf{Threshold.} The 1\% false-alarm budget sets a very low threshold for D0 (at most 0.021, and below $10^{-5}$ for LightGBM), whereas the thresholds of D6 lie between 0.57 and 0.80. This happens because
+the scores of D0 for clean legitimate URLs are concentrated near zero, so almost any URL that deviates from the homepage
+format exceeds it. This low threshold is not a choice of ours but a consequence of the over-confident standard
+model, and it is the reason why its false-alarm rate on the varied legitimate URLs reaches 80.3\% on average. At
+the default threshold of 0.5 the drop is smaller: averaged over four models and three seeds, D0 reaches an RBA of
+64.5\% and D6 86.8\%. The advantage of the proposed training therefore falls from 40.9 to 22.3 points but remains
+positive in all 12 model--seed pairs ($p<0.001$, Table~\ref{tab:sig}), between 18.4 points for Random Forest and
+26.3 points for Gradient Boosting. At this threshold the failure of D0 moves towards the phishing side: its mean
+detection rate under attack falls to 74.4\%, and with seed 42 the XGBoost and Random Forest models detect none of the
+fully mimicking phishing URLs (P5) and still flag every legitimate inner page served over HTTP (L4). The default
+threshold is not free for D6 either: its false alarms on clean legitimate URLs rise to 1.5--2.5\%, and on plain HTTP
+URLs and hosts without \texttt{www.}, they reach 25--32\% with seed 42, against 8--13\% at the fixed budget. The threshold
+therefore changes the size of the drop, but not its existence or its direction.
+
+\begin{table}[!htbp]
 \centering
-\caption{Robust balanced accuracy on the LegitPhish benchmark (RBA), ROC-AUC on unseen PhiUSIIL URLs (Phi) and
-format-matched AUC on real PhiUSIIL phishing written as legitimate homepages (FM), in \%. Seed 42; 1\%
-false-alarm budget. Clean F1 on LegitPhish stays between 99.22 and 99.76 for D0, D1, D5 and D6.}
+\caption{Re-run of standard (D0) and proposed (D6) training from scratch at the default threshold ($\tau=0.5$)
+and at the 1\% false-alarm threshold (1\% FA) used in the paper, in \%. Mean $\pm$ standard deviation over
+three seeds. The last column repeats the three-seed RBA reported in Section~\ref{sec:res-seeds}.}
+\label{tab:validation}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Clean accuracy} & \multicolumn{2}{c}{RBA} & RBA \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Strategy & Model & $\tau=0.5$ & 1\% FA & $\tau=0.5$ & 1\% FA & reported \\
+\midrule
+D0 Standard & Random Forest & 99.94 & 99.67 & 67.27 $\pm$ 0.46 & 43.27 $\pm$ 0.28 & 43.27 \\
+ & Gradient Boosting & 99.95 & 99.65 & 61.23 $\pm$ 5.71 & 50.70 $\pm$ 0.69 & 50.70 \\
+ & XGBoost & 99.95 & 99.70 & 68.42 $\pm$ 0.26 & 59.25 $\pm$ 4.20 & 59.07 \\
+ & LightGBM & 99.96 & 99.70 & 61.11 $\pm$ 6.19 & 47.40 $\pm$ 4.01 & 47.60 \\
+ & \textit{Mean} & \textit{99.95} & \textit{99.68} & \textit{64.51} & \textit{50.16} & \textit{50.16} \\
+\midrule
+D6 Mixed FRT & Random Forest & 98.89 & 99.20 & 85.70 $\pm$ 0.30 & 90.56 $\pm$ 0.09 & 90.56 \\
+ & Gradient Boosting & 98.93 & 99.09 & 87.49 $\pm$ 0.14 & 91.36 $\pm$ 0.15 & 91.36 \\
+ & XGBoost & 99.29 & 99.43 & 87.07 $\pm$ 0.27 & 91.23 $\pm$ 0.65 & 91.42 \\
+ & LightGBM & 99.30 & 99.46 & 86.83 $\pm$ 0.29 & 91.24 $\pm$ 0.88 & 91.29 \\
+ & \textit{Mean} & \textit{99.10} & \textit{99.30} & \textit{86.77} & \textit{91.10} & \textit{91.16} \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\textbf{Real URLs instead of synthetic edits.} The benchmark edits are generated by rules, so we also checked the
+small number of \emph{real} URLs in the LegitPhish test set that already break the format pattern
+(Table~\ref{tab:realurls}). No URL in this test was modified. Of the 79 real legitimate inner pages, standard
+training flags 78.5\% (Random Forest) and 65.8\% (XGBoost) as phishing, against 2.5\% and 6.3\% under mixed FRT.
+Of the 58 real legitimate URLs without \texttt{www.}, standard training flags 74.1\% and 67.2\%, against 1.7\% and
+8.6\%. These rates agree with the synthetic tests L1 and L3, which confirms that the false alarms of the standard
+models are real and not caused by the way the edits were built. On the phishing side, real phishing URLs that use
+HTTPS, a \texttt{www.} prefix or a registered domain are all still detected by D0, because they keep other format
+cues such as long paths and explicit ports; D6 detects between 89.1\% and 98.3\% of them, a modest cost for
+removing the dependence on the format.
+
+\begin{table}[!htbp]
+\centering
+\caption{Real LegitPhish test URLs that break the format pattern, without any modification: share flagged as
+phishing at the 1\% false-alarm threshold (\%). $N$ is the number of URLs.}
+\label{tab:realurls}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{D0 standard} & \multicolumn{2}{c}{D6 mixed FRT} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Real URL group & $N$ & RF & XGBoost & RF & XGBoost \\
+\midrule
+Legitimate inner page (false alarms) & 79 & 78.5 & 65.8 & 2.5 & 6.3 \\
+Legitimate without \texttt{www.} (false alarms) & 58 & 74.1 & 67.2 & 1.7 & 8.6 \\
+Phishing over HTTPS (detected) & 697 & 100.0 & 100.0 & 93.8 & 96.7 \\
+Phishing with \texttt{www.} (detected) & 64 & 100.0 & 100.0 & 89.1 & 95.3 \\
+Phishing on a registered domain (detected) & 2,684 & 100.0 & 100.0 & 96.7 & 98.3 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\textbf{A second dataset.} On the 198,435 unseen PhiUSIIL URLs, both models keep false alarms below 1\% at the
+fixed threshold (0.2\% for D0 and 0.9\% for D6 with XGBoost). Standard training detects 87.3\% of all phishing
+URLs but only 57.9\% of the 1,052 phishing URLs written as HTTPS \texttt{www.} homepages, which confirms on
+independent real data that format-matched phishing is the weak point of the standard model. Mixed FRT detects
+51.1\% of these format-matched URLs and 65.7\% of all phishing URLs at the same threshold. This lower detection
+rate is the cost of not relying on the format on a dataset that shares the format bias, and it corresponds to the
+lower PhiUSIIL ROC-AUC and F1 of D6 in Table~\ref{tab:sig}. Taken together, the four checks show that the drop of
+the standard models is real, that its size depends on the operating threshold, and that its cause is the format
+shortcut identified in Section~\ref{sec:res-audit}.
+
+
+\subsection{Comparison of training strategies}\label{sec:res-defences}
+Table~\ref{tab:main} compares the seven strategies for the four tree models. Adding the 29 suspicious-domain
+features alone (D1) does not help (mean RBA 47.5\%), because the format cues still dominate the decision.
+Giving the model only the host name (D2) raises RBA to 77.5\% on average, but it removes useful information and
+lowers the PhiUSIIL ROC-AUC to 82.9\%. Pure FRT (D3, D4) gives the largest robustness gain, with an RBA of up to 92.5\% (XGBoost with the
+features), and false alarms on legitimate variations below 1\%. Its cost is
+generalisation: the PhiUSIIL ROC-AUC falls from 99.7\% to 78.7\% on average with the features (D4) and to 70.7\%
+without them (D3). Because PhiUSIIL shares the format bias, a model that cannot use the format at all loses
+accuracy there; part of that loss is genuine, since plain HTTP and long paths are weak but real phishing signals
+that pure FRT discards.
+
+Mixed FRT resolves most of this tension. With two copies (D6) the mean RBA over the four models is 90.7\%, the
+PhiUSIIL ROC-AUC is 92.9\% and the format-matched AUC is 83.6\%. With one copy (D5) the PhiUSIIL ROC-AUC is
+slightly higher (95.2\%) but RBA is lower and less stable (85.8\% on average, with a spread of 8.3 points
+between models), so the number of copies acts as a control between in-distribution accuracy and robustness, and
+$K=2$ was chosen. Fig.~\ref{fig:tradeoff} plots all 28 strategy--model combinations: D0 and D1 lie in the
+top-left corner (accurate on PhiUSIIL, not robust), pure FRT in the bottom-right corner (robust, weaker on
+PhiUSIIL), and mixed FRT is the only strategy close to the top-right corner.
+
+\begin{table}[!htbp]
+\centering
+\caption{Robust balanced accuracy on the LegitPhish benchmark (RBA), ROC-AUC on unseen PhiUSIIL URLs (Phi)
+and format-matched AUC on real PhiUSIIL phishing written as legitimate homepages (FM), in \%. Seed 42,
+1\% false-alarm budget. The proposed strategy is in bold.}
 \label{tab:main}
-\setlength{\tabcolsep}{4pt}
 \footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{adjustbox}{max width=\textwidth}
 \begin{tabular}{@{}lrrrrrrrrrrrr@{}}
 \toprule
  & \multicolumn{3}{c}{Random Forest} & \multicolumn{3}{c}{Gradient Boosting} & \multicolumn{3}{c}{XGBoost} & \multicolumn{3}{c}{LightGBM} \\
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}
 Strategy & RBA & Phi & FM & RBA & Phi & FM & RBA & Phi & FM & RBA & Phi & FM \\
 \midrule
-D0 Standard training & 43.2 & 99.7 & 80.0 & 51.0 & 99.7 & 83.8 & 55.9 & 99.6 & 85.3 & 45.5 & 99.8 & 85.9 \\
-D1 + suspicious-domain features & 43.9 & 99.8 & 83.3 & 51.4 & 99.8 & 85.8 & 51.3 & 99.8 & 86.1 & 43.3 & 99.9 & 86.7 \\
-\midrule
-D2 Host-only view & 75.8 & 82.8 & 76.2 & 77.5 & 83.8 & 78.6 & 78.3 & 82.8 & 76.9 & 78.3 & 82.1 & 74.8 \\
-\midrule
+D0 Standard & 43.2 & 99.7 & 80.0 & 51.0 & 99.7 & 83.8 & 55.9 & 99.6 & 85.3 & 45.5 & 99.8 & 85.9 \\
+D1 + features & 43.9 & 99.8 & 83.3 & 51.4 & 99.8 & 85.8 & 51.3 & 99.8 & 86.1 & 43.3 & 99.9 & 86.7 \\
+D2 Host only & 75.8 & 82.8 & 76.2 & 77.5 & 83.8 & 78.6 & 78.3 & 82.8 & 76.9 & 78.3 & 82.1 & 74.8 \\
 D3 Pure FRT & 84.1 & 69.8 & 71.3 & 87.9 & 68.5 & 79.7 & 90.0 & 72.3 & 76.3 & 90.0 & 72.2 & 76.4 \\
 D4 Pure FRT + features & 84.7 & 77.3 & 74.7 & 90.7 & 79.3 & 80.7 & 92.5 & 79.1 & 78.2 & 92.2 & 79.1 & 78.1 \\
-\midrule
-D5 Mixed FRT ($K{=}1$) + features & 88.1 & 95.2 & 83.1 & 89.8 & 96.2 & 86.4 & 83.9 & 94.6 & 84.8 & 81.5 & 94.9 & 84.5 \\
-\textbf{D6 Mixed FRT ($K{=}2$) + features} & \textbf{90.6} & \textbf{92.8} & \textbf{81.3} & \textbf{91.2} & \textbf{93.8} & \textbf{85.4} & \textbf{90.8} & \textbf{92.3} & \textbf{83.9} & \textbf{90.2} & \textbf{92.7} & \textbf{83.8} \\
+D5 Mixed FRT, $K=1$ & 88.1 & 95.2 & 83.1 & 89.8 & 96.2 & 86.4 & 83.9 & 94.6 & 84.8 & 81.5 & 94.9 & 84.5 \\
+\textbf{D6 Mixed FRT, $K=2$} & \textbf{90.6} & \textbf{92.8} & \textbf{81.3} & \textbf{91.2} & \textbf{93.8} & \textbf{85.4} & \textbf{90.8} & \textbf{92.3} & \textbf{83.9} & \textbf{90.2} & \textbf{92.7} & \textbf{83.8} \\
 \bottomrule
 \end{tabular}
-\end{table*}
+\end{adjustbox}
+\end{table}
 
-\subsection{Removing the shortcut: pure vs.\ mixed \FRT{}}
-Pure \FRT{} (D3, D4) gives the largest robustness gain: RBA rises to 84.1--92.5\% and false alarms on
-legitimate variations fall below 1\%. With the suspicious-domain features (D4) RBA is higher than without
-them (D3) for all four models. However, Table~\ref{tab:main} also shows the cost: ROC-AUC on unseen
-PhiUSIIL URLs drops from about 99.7\% to 77--79\% with the features (D4) and to 68--72\% without them (D3). Since PhiUSIIL shares the format bias, a model that
-cannot use the format at all loses accuracy there. Part of that loss is genuine: plain HTTP and long paths
-are weak but real phishing indicators that pure \FRT{} discards.
-
-Mixed \FRT{} resolves most of this tension. With $K{=}2$ (D6), RBA is 90.2--91.2\% for the four models,
-the PhiUSIIL AUC is 92.3--93.8\% and clean F1 stays between 99.22\% and 99.55\%. With $K{=}1$ (D5) the
-PhiUSIIL AUC is higher (94.5--96.2\%) but RBA is lower and less stable (81.5--89.8\%), so $K$ acts as a
-knob between in-distribution accuracy and robustness. Fig.~\ref{fig:tradeoff} shows all 28
-strategy--model combinations: D0 and D1 sit in the top-left corner, pure \FRT{} in the bottom-right,
-and mixed \FRT{} is the only strategy close to the top-right corner. The price is a higher false-alarm
-rate on legitimate variations than pure \FRT{} (2.9--6.7\% instead of below 1\% on average), which is
-still an order of magnitude below the 69--96\% of standard training.
-
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
-\includegraphics[width=\columnwidth]{figures/fig_tradeoff.pdf}
-\caption{Robustness on the LegitPhish benchmark against ROC-AUC on unseen PhiUSIIL URLs for all seven
-strategies and four models (seed 42). Marker shape encodes the strategy; colour encodes the model.}
+\includegraphics[width=0.8\textwidth]{figures/fig_tradeoff.pdf}
+\caption{Robustness on the LegitPhish benchmark against ROC-AUC on unseen PhiUSIIL URLs for the seven strategies
+and four models (seed 42).}
 \label{fig:tradeoff}
 \end{figure}
 
-\subsection{The deep model behaves the same way}
-Table~\ref{tab:cnn} repeats the comparison for the character-level CNN, with every variant trained on the
-same number of URLs. Pure \FRT{} raises RBA from 41.5\% to 91.6\% but lowers the PhiUSIIL AUC from 99.8\% to
-83.2\%; mixed \FRT{} reaches the same robustness (91.7\%) and keeps a PhiUSIIL AUC of 92.5\%. The shortcut
-is therefore a property of the data rather than of tree models, and \FRT{} is model-agnostic.
+\subsection{Character-level network}\label{sec:res-cnn}
+Table~\ref{tab:cnn} repeats the comparison for the character-level network, with every variant trained on the
+same number of URLs. With standard training it flags 98.5\% of the legitimate variations and reaches an RBA of
+41.5\%, the same failure as the tree models. Pure FRT raises RBA to 91.6\% but lowers the PhiUSIIL ROC-AUC from
+99.8\% to 83.2\%, and mixed FRT reaches the same robustness (91.7\%) while keeping the PhiUSIIL ROC-AUC at 92.5\%.
+The shortcut is therefore a property of the data rather than of tree models, and the proposed training is
+model-agnostic.
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering
-\caption{Character-level CNN on the raw URL (\%). FA: mean false-alarm rate on legitimate variations L1--L4.}
+\caption{Character-level network on the raw URL (\%). FA: mean false-alarm rate on legitimate variations L1 to L4.}
 \label{tab:cnn}
-\setlength{\tabcolsep}{3pt}
-\footnotesize
+\small
+\begin{adjustbox}{max width=\textwidth}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Training & Clean F1 & RBA & FA & Phi AUC & FM AUC \\
+Training & Clean F1 & RBA & FA & PhiUSIIL AUC & Format-matched AUC \\
 \midrule
 Standard training & 99.73 & 41.5 & 98.5 & 99.8 & 83.9 \\
 Pure FRT & 99.06 & 91.6 & 1.0 & 83.2 & 77.6 \\
-\textbf{Mixed FRT ($K{=}2$)} & 99.55 & 91.7 & 3.3 & 92.5 & 82.8 \\
+\textbf{Mixed FRT ($K=2$)} & \textbf{99.55} & \textbf{91.7} & \textbf{3.3} & \textbf{92.5} & \textbf{82.8} \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \end{table}
 
-\subsection{What the models look at}
-We computed exact TreeSHAP values~\cite{lundberg2020local} for XGBoost on 4,000 sampled URLs from each
-dataset and grouped the mean absolute contributions into format/structure features (scheme, path
-length, query count, file extension, URL length, token, dot and subdomain counts, entropy and digit counts), domain-name
-features and the proposed suspicious-domain features (Fig.~\ref{fig:shap}). The standard model draws
-87\% (LegitPhish) and 89\% (PhiUSIIL) of its attribution from format and structure. Under mixed \FRT{},
-that share falls to 34--40\%, and 45--54\% comes from the suspicious-domain features. The decision
-moves from \emph{how} the URL is written to \emph{what} it points to.
+\subsection{Most important features}\label{sec:res-features}
+Table~\ref{tab:top10} lists the ten features with the largest mean absolute TreeSHAP value for XGBoost on 4,000
+LegitPhish test URLs. The standard model takes 36.1\% of its attribution from the path length and 17.6\% from the
+HTTPS flag, the two attributes of the format shortcut, and eight of its ten most important features describe the
+format and structure of the URL. With mixed FRT the two most important features are the digit ratio of the host
+and the Suspicious Domain Risk Score, which together account for 40.2\% of the attribution, and the path length
+falls to 5.7\%. Grouped by family (Fig.~\ref{fig:shap}), format and structure features account for 87\% of the
+standard model's decision on LegitPhish and 89\% on PhiUSIIL, but only 34\% and 40\% under mixed FRT, where the
+suspicious-domain features contribute 54\% and 45\%. The decision moves from \emph{how} the URL is written to
+\emph{what} it points to.
 
-\begin{figure}[t]
+\begin{table}[!htbp]
 \centering
-\includegraphics[width=\columnwidth]{figures/fig_shap.pdf}
-\caption{Share of mean absolute TreeSHAP value per feature group for XGBoost: standard training (D0), pure
-\FRT{} (D4) and mixed \FRT{} (D6), on LegitPhish test URLs and on unseen PhiUSIIL URLs.}
+\caption{Top ten features of XGBoost by share of mean absolute TreeSHAP value on LegitPhish test URLs (\%).
+Group: F = format and structure, D = domain name, S = proposed suspicious-domain feature.}
+\label{tab:top10}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}rlcrlcr@{}}
+\toprule
+ & \multicolumn{3}{c}{D0 standard training} & \multicolumn{3}{c}{D6 mixed FRT (proposed)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Rank & Feature & Group & Share & Feature & Group & Share \\
+\midrule
+1 & Path length & F & 36.1 & Host digit ratio & S & 20.5 \\
+2 & HTTPS flag & F & 17.6 & SDRS score & S & 19.7 \\
+3 & Numeric-character share & F & 9.3 & Domain-name length & D & 9.0 \\
+4 & TLD popularity & D & 8.5 & Non-standard port & S & 6.9 \\
+5 & Subdomain count & F & 5.3 & Suspicious file extension & F & 6.8 \\
+6 & Dot count & F & 5.2 & Path length & F & 5.7 \\
+7 & URL length & F & 5.0 & Dot count & F & 5.5 \\
+8 & Token count & F & 4.6 & Subdomain count & F & 5.3 \\
+9 & Domain-name length & D & 3.8 & Token count & F & 4.1 \\
+10 & Digit count & F & 2.0 & Subdomain depth & S & 2.1 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/fig_shap.pdf}
+\caption{Share of mean absolute TreeSHAP value per feature group for XGBoost under standard training (D0), pure
+FRT (D4) and mixed FRT (D6), on LegitPhish test URLs and unseen PhiUSIIL URLs.}
 \label{fig:shap}
 \end{figure}
 
-\subsection{Repeated runs and significance}
-We repeated D0, D1, D4 and D6 with three seeds (42, 1, 2), each seed changing the split, the attacker and
-benign variations and the augmentation, for all four models, giving 12 paired runs per comparison.
-Table~\ref{tab:sig} reports two-sided Wilcoxon signed-rank tests~\cite{wilcoxon1945individual,demsar2006statistical}.
-Mixed \FRT{} improves RBA over standard training in all 12 pairs (mean +41.0 points) at a cost of 0.30
-points of clean F1. Compared with pure \FRT{}, it gives the same robustness (difference not significant)
-but a 14.9-point higher PhiUSIIL AUC and a 5.9-point higher format-matched AUC in all 12 pairs. The
-seed-to-seed standard deviation of RBA for D6 is at most 0.92 points per model.
-Fig.~\ref{fig:barsmodels} shows the seed means per model: standard training stays between 43\% and
-59\% RBA, pure \FRT{} reaches 84--92\% and mixed \FRT{} 90.6--91.4\%, and only the mixed variant keeps PhiUSIIL AUC at 93--94\%.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/fig_bars_models.pdf}
-\caption{Mean over three seeds for standard training (D0), pure \FRT{} (D4) and mixed \FRT{} (D6, proposed), with suspicious-domain features for D4 and D6. Error bars show one standard deviation.}
-\label{fig:barsmodels}
-\end{figure*}
-
-The suspicious-domain features have a small but consistent effect on real data: compared with D0, D1
-raises the format-matched AUC by 2.36 points in all 12 pairs ($p<0.001$). This is the one setting where
+\subsection{Repeated runs and statistical significance}\label{sec:res-seeds}
+D0, D1, D4 and D6 were repeated with three seeds for all four tree models, giving 12 paired results per
+comparison (Table~\ref{tab:sig} and Fig.~\ref{fig:barsmodels}). Mixed FRT improves RBA over standard training in
+all 12 pairs, by 41.0 points on average ($p<0.001$), at a cost of 0.30 points of clean F1. At the default
+threshold of 0.5 the improvement is 22.3 points, again in all 12 pairs ($p<0.001$). Compared with pure FRT
+it gives the same robustness (difference not significant) but a 14.9-point higher PhiUSIIL ROC-AUC and a
+5.9-point higher format-matched AUC, again in all 12 pairs. The largest seed-to-seed standard deviation of RBA
+under D6 is 0.92 points. The suspicious-domain features have a small but consistent effect on real data: D1
+raises the format-matched AUC over D0 by 2.4 points in all 12 pairs ($p<0.001$). This is the one test in which the
 format cannot help, so the gain comes from the domain evidence itself.
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering
-\caption{Paired comparisons over 3 seeds $\times$ 4 models (12 pairs): mean difference (points),
-pairs improved and two-sided Wilcoxon signed-rank $p$-value.}
+\caption{Paired comparisons over three seeds and four models (12 pairs): mean difference in percentage points,
+number of pairs improved and two-sided Wilcoxon signed-rank $p$-value.}
 \label{tab:sig}
-\setlength{\tabcolsep}{3pt}
-\footnotesize
+\small
+\begin{adjustbox}{max width=\textwidth}
 \begin{tabular}{@{}llrrr@{}}
 \toprule
-Comparison & Metric & Mean diff. & Improved & $p$ \\
+Comparison & Metric & Mean difference & Improved & $p$ \\
 \midrule
-D6 vs.\ D0 & Robust balanced accuracy & +40.99 & 12/12 & $<$0.001 \\
- & Clean F1 (LegitPhish) & -0.30 & 0/12 & $<$0.001 \\
- & PhiUSIIL ROC-AUC & -6.59 & 0/12 & $<$0.001 \\
- & PhiUSIIL F1 & -22.75 & 0/12 & $<$0.001 \\
- & Format-matched AUC & +0.21 & 6/12 & 0.910 \\
+D6 vs.\ D0 & Robust balanced accuracy & $+$40.99 & 12/12 & $<$0.001 \\
+ & Clean F1 (LegitPhish) & $-$0.30 & 0/12 & $<$0.001 \\
+ & PhiUSIIL ROC-AUC & $-$6.59 & 0/12 & $<$0.001 \\
+ & PhiUSIIL F1 & $-$22.75 & 0/12 & $<$0.001 \\
+ & Format-matched AUC & $+$0.21 & 6/12 & 0.910 \\
+ & RBA at $\tau=0.5$ & $+$22.26 & 12/12 & $<$0.001 \\
+ & Clean accuracy at $\tau=0.5$ & $-$0.85 & 0/12 & $<$0.001 \\
 \midrule
-D6 vs.\ D4 & Robust balanced accuracy & +1.41 & 6/12 & 0.569 \\
- & Clean F1 (LegitPhish) & +1.42 & 12/12 & $<$0.001 \\
- & PhiUSIIL ROC-AUC & +14.89 & 12/12 & $<$0.001 \\
- & PhiUSIIL F1 & +21.84 & 12/12 & $<$0.001 \\
- & Format-matched AUC & +5.93 & 12/12 & $<$0.001 \\
+D6 vs.\ D4 & Robust balanced accuracy & $+$1.41 & 6/12 & 0.569 \\
+ & Clean F1 (LegitPhish) & $+$1.42 & 12/12 & $<$0.001 \\
+ & PhiUSIIL ROC-AUC & $+$14.89 & 12/12 & $<$0.001 \\
+ & Format-matched AUC & $+$5.93 & 12/12 & $<$0.001 \\
 \midrule
-D1 vs.\ D0 & Robust balanced accuracy & -0.98 & 5/12 & 0.233 \\
- & Clean F1 (LegitPhish) & +0.02 & 9/12 & 0.032 \\
- & PhiUSIIL ROC-AUC & +0.16 & 12/12 & $<$0.001 \\
- & PhiUSIIL F1 & +0.81 & 12/12 & $<$0.001 \\
- & Format-matched AUC & +2.36 & 12/12 & $<$0.001 \\
+D1 vs.\ D0 & Robust balanced accuracy & $-$0.98 & 5/12 & 0.233 \\
+ & PhiUSIIL ROC-AUC & $+$0.16 & 12/12 & $<$0.001 \\
+ & Format-matched AUC & $+$2.36 & 12/12 & $<$0.001 \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_bars_models.pdf}
+\caption{Mean over three seeds for standard training (D0), pure FRT (D4) and mixed FRT (D6). Error bars show one
+standard deviation.}
+\label{fig:barsmodels}
+\end{figure}
+
+\subsection{Selection of the final model}\label{sec:res-select}
+Table~\ref{tab:select} compares the four models under the proposed training, averaged over the three seeds.
+XGBoost reaches the highest RBA (91.42\%) and, together with LightGBM, the highest clean F1 (99.56\%). Gradient
+Boosting has the highest PhiUSIIL ROC-AUC (93.93\%), but its clean F1 is 0.29 points lower and it trains
+sequentially, which makes it the slowest model. Random Forest is lowest on RBA and clean F1. The differences
+between the models are small, below one point of RBA, which confirms that the gain comes from the training
+procedure rather than from the learner. XGBoost was selected for deployment because it combines the best
+robustness with the best clean accuracy, has a low seed-to-seed variation (standard deviation 0.59 points of RBA), and supports exact TreeSHAP
+explanations, which the deployed service returns to the user.
+
+\begin{table}[!htbp]
+\centering
+\caption{The four models under mixed FRT (D6), mean $\pm$ standard deviation over three seeds (\%).}
+\label{tab:select}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & RBA & Clean F1 & PhiUSIIL AUC & Format-matched AUC \\
+\midrule
+Random Forest & 90.56 $\pm$ 0.09 & 99.36 $\pm$ 0.07 & 92.76 $\pm$ 0.11 & 81.59 $\pm$ 0.48 \\
+Gradient Boosting & 91.36 $\pm$ 0.15 & 99.27 $\pm$ 0.05 & 93.93 $\pm$ 0.31 & 85.44 $\pm$ 0.24 \\
+\textbf{XGBoost (selected)} & \textbf{91.42 $\pm$ 0.59} & \textbf{99.56 $\pm$ 0.02} & 92.62 $\pm$ 0.51 & 84.05 $\pm$ 0.33 \\
+LightGBM & 91.29 $\pm$ 0.92 & 99.56 $\pm$ 0.03 & 92.85 $\pm$ 0.19 & 84.08 $\pm$ 0.37 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
 \end{table}
 
 %======================================================================
-\section{Discussion}
+\section{Implementation and Deployment Pipeline}\label{sec:system}
 %======================================================================
-\textbf{Benchmark accuracy is not a robustness estimate.} On both datasets, near-perfect accuracy can be
-reached without looking at the domain at all. Reporting results only on a random split of such data
-overstates how well a detector would work in practice, and a cross-dataset test does not fix this when
-the datasets share their legitimate URLs and their collection bias.
+To make the results reproducible and the model usable on single URLs, the method was released as a full-stack
+application with an automated software delivery pipeline (Fig.~\ref{fig:deploy}).
 
-\textbf{Removing a shortcut has a cost that should be reported.} Erasing the format signal completely
-gives the best robustness on our benchmark but generalises worst to PhiUSIIL. Mixed training, which in
-spirit follows counterfactual augmentation~\cite{kaushik2020learning}, is a better compromise: the model
-keeps the format as a weak cue but must also succeed when it is uninformative.
-
-\textbf{Recommendations.} Dataset builders should sample legitimate URLs with realistic formats
-(inner pages, plain HTTP, hosts without \texttt{www.}), check for overlap with existing corpora, and publish
-the collection process of each class. Evaluators should fix a false-alarm budget, test under format
-variation, and report a format-matched subset such as the one used here.
-
-\textbf{The remaining gap.} No URL-only strategy reaches 88\% format-matched AUC on the 1,052 real
-PhiUSIIL phishing URLs written as legitimate homepages. When the URL is just \texttt{https://www.}$\langle$name$\rangle$\texttt{.com},
-the only evidence left is the name itself. Detecting such cases reliably will require page content,
-certificate or registration information, or domain age.
-
-%======================================================================
-\section{Reproducibility and DevOps Pipeline}
-%======================================================================
-\begin{figure}[t]
+\begin{figure}[!htbp]
 \centering
-\resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[
-  font=\scriptsize,
-  box/.style={draw=black!60, rounded corners=2pt, align=center, minimum height=0.85cm, fill=black!3},
-  hl/.style={box, fill=green!8, draw=green!50!black},
-  arr/.style={-{Stealth[length=1.6mm]}, black!70}]
-\node[box, text width=1.3cm] (br) {Browser};
-\node[box, right=0.5cm of br, text width=2.5cm] (fe) {\textbf{frontend}\\Nginx + Angular build\\(port 4200)};
-\node[box, right=0.5cm of fe, text width=2.2cm] (be) {\textbf{backend}\\PHP REST API\\(Apache, port 5000)};
-\node[hl, right=0.5cm of be, text width=2.3cm] (ml) {\textbf{ml}\\Flask + D6 XGBoost\\(port 8000)};
-\draw[arr] (br) -- node[above, font=\tiny]{HTTP} (fe);
-\draw[arr] (fe) -- node[above, font=\tiny]{/api/*} (be);
-\draw[arr] (be) -- node[above, font=\tiny]{/predict} (ml);
-\node[draw=black!40, dashed, rounded corners=3pt, fit=(fe)(be)(ml), inner sep=4pt] (dc) {};
-\node[font=\tiny, text=black!60, anchor=south east] at (dc.north east) {Docker Compose: 3 containers};
-\node[box, below=1.0cm of br, text width=1.3cm] (gh) {GitHub\\(main, dev)};
-\node[box, right=0.5cm of gh, text width=2.5cm] (ci) {CI: backend-ci,\\ml-service-ci, frontend-ci,\\integration-e2e (gate)};
-\node[box, right=0.5cm of ci, text width=2.9cm] (cd) {CD: GitHub Pages;\\Azure VM or AWS EC2\\via SSH or Ansible};
-\draw[arr] (gh) -- node[above, font=\tiny]{push} (ci);
-\draw[arr] (ci) -- node[above, font=\tiny]{pass} (cd);
-\end{tikzpicture}}
-\caption{Released application and pipeline. Three containers run: Nginx serves the dashboard, PHP owns the REST API, and a Flask service runs the model. The E2E workflow is the quality gate before deployment.}
+  font=\small,
+  box/.style={draw=black!65, rounded corners=3pt, align=center, minimum height=1.1cm, fill=black!3},
+  key/.style={box, fill=green!10, draw=green!45!black},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, black!70}]
+\node[box, text width=1.6cm] (br) {Browser};
+\node[box, right=0.7cm of br, text width=2.6cm] (fe) {\textbf{Frontend}\\Nginx + Angular};
+\node[box, right=0.7cm of fe, text width=2.6cm] (be) {\textbf{Backend}\\PHP REST API};
+\node[key, right=0.7cm of be, text width=2.6cm] (ml) {\textbf{ML service}\\Flask + XGBoost};
+\draw[arr] (br) -- (fe); \draw[arr] (fe) -- (be); \draw[arr] (be) -- (ml);
+\node[draw=black!45, dashed, rounded corners=4pt, fit=(fe)(be)(ml), inner sep=6pt] (dc) {};
+\node[font=\footnotesize, text=black!60, anchor=south] at (dc.north) {Docker Compose (three containers)};
+\node[box, below=1.4cm of br, text width=1.6cm] (gh) {GitHub};
+\node[box, right=0.7cm of gh, text width=2.6cm] (ci) {\textbf{CI}\\build and test};
+\node[box, right=0.7cm of ci, text width=2.6cm] (e2e) {\textbf{E2E gate}\\three containers};
+\node[key, right=0.7cm of e2e, text width=2.6cm] (cd) {\textbf{CD}\\cloud VM, Pages};
+\draw[arr] (gh) -- (ci); \draw[arr] (ci) -- (e2e); \draw[arr] (e2e) -- (cd);
+\end{tikzpicture}
+\caption{Released application (top) and delivery pipeline (bottom).}
 \label{fig:deploy}
 \end{figure}
 
-The method is released as a full-stack application with an automated pipeline, so that the results can
-be re-run and the model can be inspected on single URLs (Fig.~\ref{fig:deploy}).
+\textbf{Architecture.} The system runs as three containers~\cite{boettiger2015docker}. The frontend container
+serves an Angular dashboard with Nginx and forwards every \texttt{/api/} request to the backend, so the browser
+talks to a single origin. The backend container runs a PHP~8.3 REST API on Apache, which validates the input,
+applies the cross-origin rules and serves the result tables. For a prediction it sends the URL as JSON over HTTP
+to the ML service, a Flask application run by gunicorn, which computes the 45 features of the experiments,
+applies the exported D6 XGBoost model at its 1\% false-alarm threshold and returns the label, the probability, the
+risk score and the five largest TreeSHAP contributions. If the ML service is unavailable, the API answers with an
+explicit error instead of failing silently.
 
-\textbf{Architecture.} The system runs as three containers~\cite{merkel2014docker,boettiger2015docker}.
-The \emph{frontend} container serves the Angular~22 dashboard with Nginx and forwards every
-\texttt{/api/} request to the backend, so the browser talks to a single origin. The \emph{backend}
-container runs a PHP~8.3 REST API on Apache with five JSON routes (\texttt{/api/health},
-\texttt{/api/model}, \texttt{/api/results/}\emph{name}, \texttt{/api/predict} and a welcome route). For a
-prediction, PHP validates the input and sends the URL as JSON over HTTP to the \emph{ml} container, a
-Flask service run by gunicorn, which computes the 45 features of the experiments, applies the exported D6 model (XGBoost, seed 42) at
-its 1\% false-alarm threshold and returns the label, probability, SDRS, fired indicators and five largest
-TreeSHAP contributions~\cite{lundberg2020local}. In development the dashboard calls the API on another
-port, and the API's CORS rules admit only the dashboard's origin. The model service is reached only by
-PHP inside the Docker network, so it needs no CORS rules, and if it is down the API answers with HTTP 502
-instead of failing silently.
+\textbf{Containers.} All three images use multi-stage builds. Angular is compiled in a Node stage and only the
+static files are copied into Nginx; the PHP code is linted and unit-tested in a command-line stage before it is
+copied into the Apache stage, so an image with failing tests cannot be built; and the Python environment is built
+with pinned package versions in one stage and copied into a slim runtime. A single command,
+\texttt{docker compose up -{}-build}, starts the containers in order, each waiting for the health check of the one
+it depends on.
 
-\textbf{Containers.} All three images use multi-stage builds. The frontend compiles Angular in a Node stage
-and copies only the static output into an Nginx stage; the backend lints and unit-tests the PHP code in a
-command-line stage and copies only the checked code into the Apache stage; the model service creates the
-Python environment with pinned packages in a build stage and copies it into a slim runtime stage. Each service has a
-\texttt{.dockerignore}, so datasets, \texttt{node\_modules}, virtual environments and secrets never
-enter an image. One command, \texttt{docker compose up -{}-build}, starts all three containers in order:
-the backend waits for the model service's health check and the frontend for the backend's. Settings come from an \texttt{.env}
-file whose template, \texttt{.env.example}, is versioned.
+\textbf{Continuous integration and delivery.} Four GitHub Actions workflows test the backend, the ML service and
+the frontend separately, so that a failure is reported for the component in which it occurs. An end-to-end
+workflow serves as the quality gate: it starts all three containers, sends known phishing, legitimate and invalid
+requests through the whole chain, checks the cross-origin behaviour and runs the configuration-management
+playbook twice. Only after this gate passes do the delivery workflows publish the dashboard and deploy the stack
+over SSH to an Ubuntu virtual machine on Microsoft Azure, after which they check the live service. The virtual
+machine's network security group opens only the web and SSH ports.
 
-\textbf{Continuous integration and delivery.} Four GitHub Actions workflows report failures
-independently. \emph{Backend CI} lints all PHP files, runs the PHP unit tests (input validation, CORS,
-behaviour when the model service is down), runs them again against a live Flask service for real
-predictions, and builds and starts the backend image. \emph{ML Service CI} tests the Flask routes, the
-model and the feature rules with pytest and builds an image that must return a correct prediction.
-\emph{Frontend CI} builds the Angular application and the Nginx image and validates its configuration.
-\emph{Integration E2E}, the quality gate, starts all three containers, checks that exactly three are running,
-sends a known phishing URL, a legitimate URL and an invalid request through Nginx and PHP to Flask, checks
-the REST and CORS behaviour, and runs an Ansible playbook twice against the running containers. Delivery
-workflows follow: one publishes the dashboard on GitHub Pages, and two deploy over SSH to an Ubuntu cloud
-virtual machine, an Azure VM or an AWS EC2 instance, after the quality gate passes and the server address
-and key are configured. Only port 80 is opened to the internet by the VM's network security group; the
-API and model ports stay internal, and the deployment workflow checks the live site after each release.
-
-\textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches
-through the Docker API. The playbook \texttt{install\_monitoring.yml} installs monitoring tools
-(\texttt{curl}, \texttt{htop}, \texttt{lsof}) only where they are missing and verifies that each runs;
-a second run reports no changes, which the E2E workflow checks. A second playbook prepares an Ubuntu cloud
-VM on Azure or AWS (swap space for small instances, Docker, Docker Compose, Git), fetches the code and starts
-the three containers, with the dashboard on port 80.
-
-\textbf{Verification.} All 29 feature columns were recomputed from the raw URLs of the 100,872 LegitPhish
-rows and matched the stored values with no difference; ten simple features were also re-implemented
-independently and matched. Re-running seed 42 reproduced the stored metrics of D0 and D6 (XGBoost and
-LightGBM) to three decimals, and the exported model gives the reported seed-42 values (RBA 90.75\%, clean
-F1 99.55\%). Its probabilities on 3,000 URLs are identical under the XGBoost version used for training
-and the one installed in the model-service image.
-
-\textbf{Scope.} Passing workflows show that the images build and that the system answers the tested
-requests. They are not evidence of accuracy beyond Section~\ref{sec:results}, and the Apache and Nginx
-settings are defaults rather than a hardened production configuration.
+\textbf{Configuration management.} An Ansible inventory lists the three containers, which Ansible reaches through
+the Docker API. A playbook installs monitoring tools only where they are missing and verifies them; a second run
+reports no changes, which the end-to-end workflow checks. A further playbook prepares a cloud virtual machine and
+starts the stack. Re-running the exported model reproduces the reported seed-42 values (RBA 90.75\% and clean
+F1 99.55\%), and its probabilities are identical in the experiment environment and in the deployed image.
 
 %======================================================================
-\section{Limitations}
+\section{Discussion}\label{sec:discussion}
 %======================================================================
-The attacker edits and benign variations are generated by rules from real held-out URLs; they model
-cheap, realistic changes but not an adaptive attacker who optimises against a specific model. The
-suspicious-domain features rely on a fixed list of 52 brands and keyword lists that need maintenance. Some
-indicators are weak on their own: the typosquatting flag fires on only 56 LegitPhish URLs, about half of
-them legitimate; the brand-mismatch flag fires on 84 legitimate pages that merely mention a brand; and the
-\texttt{@} trick never occurs in LegitPhish. The classifiers use these flags together with the other
-features, and the per-flag counts are released with the code.
-PhiUSIIL shares the format bias of LegitPhish, so a dataset with realistic legitimate inner pages would
-give a stronger external test. The significance analysis covers three seeds and four models; the
-character-level CNN was run with a single seed and two epochs on CPU. Finally, the SDRS weights are set
-by hand and are not optimised.
+The central finding of this study is that near-perfect accuracy on LegitPhish and PhiUSIIL does not measure
+the ability to recognise phishing. Three yes/no questions about the scheme, the \texttt{www.} prefix and the path
+reach the same accuracy as four tuned ensembles, and the ensembles themselves draw almost nine tenths of their
+decision from format and structure. When the format of a legitimate URL is changed in the most ordinary way, by
+linking to an inner page or by dropping the \texttt{www.} prefix, the standard models raise an alarm for most of
+these URLs, and when a phishing URL copies the format of a legitimate homepage, they let almost all of them pass.
+The same pattern appears for every model we tested, including a network that reads the raw characters, so it is a
+property of the data and not of a particular learner.
+
+The size of the accuracy change surprised us as much as it may surprise a reader, and we therefore treated it as a
+claim that needs evidence rather than as a headline. The validation shows that the two numbers are not in conflict.
+Clean accuracy and robust balanced accuracy are measured on different URLs: the first on URLs drawn from the same
+collection as the training data, the second on URLs whose format has been changed while the label was kept. A model
+that relies on the format keeps its clean accuracy and behaves like a constant classifier on the changed URLs, which
+is exactly what a robust balanced accuracy close to 50\% expresses. The re-run reproduced the numbers, the real inner
+pages and hosts without \texttt{www.} in the test set were flagged at the same rates as the synthetic variations, and
+the format-matched phishing URLs of the second dataset were missed at a high rate. The operating threshold matters,
+and we report both. The fixed false-alarm budget is the fairer comparison, because it gives every model the same
+tolerance for false alarms, whereas at the default threshold the standard models flag a tenth of a percent of clean
+legitimate URLs and the proposed models more than one percent. It also exposes how over-confident the standard
+models are: their threshold collapses towards zero because they score clean legitimate homepages as almost certainly
+legitimate. At the default threshold the drop of the standard models is about fourteen points smaller, yet the
+proposed training still leads by 17.8 to 30.1 points in every model--seed pair (22.3 on average). The conclusion does not depend on
+the threshold; only the size of the gap does.
+
+The comparison of training strategies shows why the remedy has to be balanced. Removing the format signal
+completely produces the most robust models on our benchmark but the weakest models on the second dataset, because
+plain HTTP and long paths are weak but genuine indicators that such training throws away. Keeping the original URLs
+and adding two copies with random formats teaches the model that the format may be uninformative without forbidding
+it from using the format where it helps. This is visible in the attributions: under the proposed training the
+digit ratio of the host and the Suspicious Domain Risk Score become the most important features, and the path
+length, which dominated the standard model, falls to a minor role. The number of copies acts as a control between
+accuracy on data that shares the bias and robustness to data that does not; two copies gave the most stable
+robustness across models and seeds.
+
+The proposed training is not free. On the second dataset, at a threshold that keeps false alarms below one percent,
+it detects fewer phishing URLs than the standard model, and on real phishing URLs that already use HTTPS or a
+registered domain it misses a few percent that the standard model catches through their remaining format cues. We
+consider this an honest price: the standard model's higher detection on that dataset is obtained by the same
+shortcut that makes it flag ordinary legitimate pages. Which trade-off is preferable depends on the deployment, and
+a filter that blocks most inner pages of legitimate sites would not be acceptable in practice.
+
+The results have direct implications for three groups. Dataset builders should collect legitimate URLs with
+realistic formats, including inner pages, plain HTTP and hosts without \texttt{www.}, should check for overlap with
+existing corpora, and should document how each class was collected. Researchers who evaluate URL detectors should
+fix a false-alarm budget, test under changes of format and report a format-matched subset, because a random split
+of a biased collection cannot reveal the problem and a second dataset with the same bias cannot either.
+Practitioners who deploy lexical filters should not take benchmark accuracy as an estimate of field performance and
+should monitor false alarms on legitimate inner pages in particular. Finally, the release of the model as a tested
+web service with automated delivery shows that the robustness evaluation can become part of an ordinary software
+pipeline, so that a model that regresses to the shortcut would be caught before it is deployed.
+
+The remaining gap is clear. When a phishing URL is written exactly as a legitimate homepage, the only evidence left
+in the URL is the domain name itself, and no URL-only strategy in our study reached 88\% format-matched AUC. Lexical
+analysis alone cannot close this gap, which defines the main direction for future work.
 
 %======================================================================
-\section{Conclusion}
+\section{Limitations and Future Work}\label{sec:limits}
 %======================================================================
-We showed that two public phishing URL datasets contain the same format shortcut: legitimate URLs are
-HTTPS homepages that start with \texttt{www.}, and phishing URLs mostly are not. Standard tree ensembles
-and a character-level CNN exploit this cue, reach above 99.9\% accuracy, and fail under cheap and
-realistic changes to the URL. Mixed format-randomised training with suspicious-domain features raises
-robust balanced accuracy by about 41 points for every model tested, keeps clean F1 within 0.3 points
-and retains 92--94\% ROC-AUC on unseen data, while pure removal of the shortcut does not. Phishing written
-in exactly the legitimate format remains the open problem, and future work will combine the URL with
-page content and domain registration data.
+This study has several limitations. The attacker edits and benign variations are generated by rules from real
+held-out URLs; they model cheap and realistic changes but not an adaptive attacker who optimises URLs against a
+specific model, and the real URLs that break the format pattern are few in LegitPhish, so the corresponding rates
+are based on 58 to 79 legitimate URLs. The suspicious-domain features depend on fixed lists of 52 brands and of
+keywords, hosting platforms and top-level domains, which need maintenance as phishing campaigns change. Some
+indicators are weak on their own: the typosquatting flag fires on only 56 LegitPhish URLs, about half of them
+legitimate, and the \texttt{@} trick never occurs in the data. The weights of the Suspicious Domain Risk Score are set
+by hand and are not optimised. PhiUSIIL shares the format bias of LegitPhish, so it is a weaker external test than a
+dataset with realistic legitimate inner pages would be. The significance analysis covers three seeds and four models,
+and the character-level network was trained with a single seed and two epochs on a CPU. The deployed service uses
+default web-server settings rather than a hardened production configuration.
+
+Future work will address these points in four directions. First, the robustness benchmark will be extended with
+adaptive attacks that search for URLs that evade a given model, and with a larger set of real legitimate inner pages
+collected from web crawls. Second, the URL will be combined with evidence that the attacker cannot change cheaply,
+such as domain age and registration data, certificate properties and page content, which is the only way to recognise
+phishing written exactly in the legitimate format. Third, the brand and keyword lists will be learned from data and
+updated automatically, and the weights of the risk score will be estimated rather than set by hand. Fourth, the
+format audit and the robustness tests will be applied to further public datasets and integrated into the delivery
+pipeline as an automatic quality gate for retrained models.
+
+%======================================================================
+\section{Conclusion}\label{sec:conclusion}
+%======================================================================
+This paper set out to understand what phishing URL classifiers trained on public benchmarks actually learn. By
+reproducing the LegitPhish benchmark we confirmed that Random Forest, Gradient Boosting, XGBoost and LightGBM reach
+99.95\% accuracy. By auditing LegitPhish and PhiUSIIL we showed that this accuracy is available from the URL format
+alone: legitimate URLs are almost always HTTPS homepages beginning with \texttt{www.}, and three format rules reach
+99.58\% and 99.44\% accuracy. The two datasets also share 36,935 legitimate URLs, so a cross-dataset test cannot
+reveal the problem.
+
+With a robustness benchmark derived from held-out URLs and evaluated at a fixed false-alarm budget, we showed that the
+standard models reach only 50.2\% robust balanced accuracy on average, mainly because they flag ordinary legitimate
+inner pages and hosts without \texttt{www.} as phishing and miss phishing that copies the legitimate format. A
+from-scratch re-run, tests on real URLs that break the format pattern, an external dataset and an analysis of the
+decision threshold confirmed that this failure is real and caused by the format shortcut, and they quantified how its
+size depends on the operating point: at the default threshold of 0.5 the standard models reach 64.5\% and the proposed
+training 86.8\%.
+
+The proposed mixed format-randomised training, combined with 29 suspicious-domain features, raises robust balanced
+accuracy to 91.2\% on average, an improvement of 41.0 points in all twelve model--seed pairs, while clean F1 changes by
+only 0.30 points and ROC-AUC on 198,435 unseen PhiUSIIL URLs remains 93.0\%. The method works for four tree ensembles
+and for a character-level network, moves the models' attention from the URL format to evidence about the domain, and
+avoids the large loss of generalisation that follows from removing the format signal completely. The selected XGBoost
+model has been released as a containerised web service with separate continuous-integration workflows, an end-to-end
+quality gate, configuration management with Ansible and automated deployment to a cloud virtual machine.
+
+The main lesson is that a benchmark score in phishing detection must be accompanied by an audit of how the classes
+were collected and by tests in which the format changes while the label does not. With these two additions, and with
+training that does not allow the format to decide alone, lexical URL detectors become considerably more reliable.
+Phishing written exactly like a legitimate homepage remains the open problem, and combining the URL with domain,
+certificate and content evidence is the natural next step.
 
 \section*{CRediT authorship contribution statement}
 \textbf{Sundas Maria Hayat:} Conceptualization, Methodology, Software, Validation, Formal analysis,
 Investigation, Data curation, Writing -- original draft, Writing -- review \& editing, Visualization.
 
 \section*{Declaration of competing interest}
-The author declares that there are no known competing financial interests or personal relationships
-that could have appeared to influence the work reported in this paper.
+The author declares that there are no known competing financial interests or personal relationships that could
+have appeared to influence the work reported in this paper.
 
 \section*{Declaration of generative AI and AI-assisted technologies in the writing process}
-During the preparation of this work the author used Claude (Anthropic) to assist with code and with
-drafting and editing the text. After using this tool, the author reviewed and edited the content as
-needed and takes full responsibility for the content of the publication.
+During the preparation of this work the author used Claude (Anthropic) to assist with code and with drafting and
+editing the text. After using this tool, the author reviewed and edited the content as needed and takes full
+responsibility for the content of the publication.
 
 \section*{Data availability}
-LegitPhish~\cite{potpelwar2025legitphish} and PhiUSIIL~\cite{prasad2024phiusiil} are public datasets.
-The code, the derived features, all result files and the dashboard are available at
+LegitPhish~\cite{potpelwar2025legitphish} and PhiUSIIL~\cite{prasad2024phiusiil} are public datasets. The code, the
+derived features, all result files and the dashboard are available at
 \url{https://github.com/Sund-bit/phishing-dashboard-final-project}.
 
 \bibliographystyle{elsarticle-num}

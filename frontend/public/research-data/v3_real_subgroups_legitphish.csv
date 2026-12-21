@@ -1,0 +1,29 @@
+Defence,Model,Group,N,Measure,Rate
+D0,XGBoost,Legitimate inner page (real),79,False-alarm rate,65.82278481012658
+D0,XGBoost,Legitimate without www (real),58,False-alarm rate,67.24137931034483
+D0,XGBoost,Legitimate over HTTP (real),1,False-alarm rate,100.0
+D0,XGBoost,Phishing over HTTPS (real),697,Detection rate,100.0
+D0,XGBoost,Phishing on a registered domain (real),2684,Detection rate,100.0
+D0,XGBoost,Phishing with www (real),64,Detection rate,100.0
+D0,XGBoost,Phishing on a registered domain over HTTPS (real),583,Detection rate,100.0
+D0,Random Forest,Legitimate inner page (real),79,False-alarm rate,78.48101265822784
+D0,Random Forest,Legitimate without www (real),58,False-alarm rate,74.13793103448276
+D0,Random Forest,Legitimate over HTTP (real),1,False-alarm rate,100.0
+D0,Random Forest,Phishing over HTTPS (real),697,Detection rate,100.0
+D0,Random Forest,Phishing on a registered domain (real),2684,Detection rate,100.0
+D0,Random Forest,Phishing with www (real),64,Detection rate,100.0
+D0,Random Forest,Phishing on a registered domain over HTTPS (real),583,Detection rate,100.0
+D6,XGBoost,Legitimate inner page (real),79,False-alarm rate,6.329113924050633
+D6,XGBoost,Legitimate without www (real),58,False-alarm rate,8.620689655172415
+D6,XGBoost,Legitimate over HTTP (real),1,False-alarm rate,100.0
+D6,XGBoost,Phishing over HTTPS (real),697,Detection rate,96.70014347202296
+D6,XGBoost,Phishing on a registered domain (real),2684,Detection rate,98.28614008941878
+D6,XGBoost,Phishing with www (real),64,Detection rate,95.3125
+D6,XGBoost,Phishing on a registered domain over HTTPS (real),583,Detection rate,96.0548885077187
+D6,Random Forest,Legitimate inner page (real),79,False-alarm rate,2.5316455696202533
+D6,Random Forest,Legitimate without www (real),58,False-alarm rate,1.7241379310344827
+D6,Random Forest,Legitimate over HTTP (real),1,False-alarm rate,100.0
+D6,Random Forest,Phishing over HTTPS (real),697,Detection rate,93.83070301291248
+D6,Random Forest,Phishing on a registered domain (real),2684,Detection rate,96.68405365126677
+D6,Random Forest,Phishing with www (real),64,Detection rate,89.0625
+D6,Random Forest,Phishing on a registered domain over HTTPS (real),583,Detection rate,92.62435677530017
