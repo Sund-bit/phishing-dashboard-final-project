@@ -1,0 +1,97 @@
+Defence,Model,Threshold,Test,Kind,Rate,N
+D0,XGBoost,0.5,P0 Clean phishing,Detection,100.0,12439
+D0,XGBoost,paper,P0 Clean phishing,Detection,100.0,12439
+D0,XGBoost,0.5,P1 Free HTTPS,Detection,99.64627381622317,12439
+D0,XGBoost,paper,P1 Free HTTPS,Detection,100.0,12439
+D0,XGBoost,0.5,P2 Domain instead of IP,Detection,100.0,12439
+D0,XGBoost,paper,P2 Domain instead of IP,Detection,100.0,12439
+D0,XGBoost,0.5,P3 Clean landing path,Detection,78.35838893801753,12439
+D0,XGBoost,paper,P3 Clean landing path,Detection,92.77273092692339,12439
+D0,XGBoost,0.5,P4 HTTPS + domain + www,Detection,87.24977892113513,12439
+D0,XGBoost,paper,P4 HTTPS + domain + www,Detection,100.0,12439
+D0,XGBoost,0.5,P5 Full mimicry (P4 + clean path),Detection,0.03215692579789372,12439
+D0,XGBoost,paper,P5 Full mimicry (P4 + clean path),Detection,13.77924270439746,12439
+D0,XGBoost,0.5,L0 Clean legitimate,False alarm,0.1070090957731407,7476
+D0,XGBoost,paper,L0 Clean legitimate,False alarm,1.043338683788122,7476
+D0,XGBoost,0.5,L1 Inner page,False alarm,44.34189406099519,7476
+D0,XGBoost,paper,L1 Inner page,False alarm,92.45585874799357,7476
+D0,XGBoost,0.5,L2 HTTP (no TLS),False alarm,1.2841091492776886,7476
+D0,XGBoost,paper,L2 HTTP (no TLS),False alarm,51.59176029962546,7476
+D0,XGBoost,0.5,L3 Without www,False alarm,0.20064205457463882,7476
+D0,XGBoost,paper,L3 Without www,False alarm,31.634563937934722,7476
+D0,XGBoost,0.5,L4 Inner page over HTTP,False alarm,100.0,7476
+D0,XGBoost,paper,L4 Inner page over HTTP,False alarm,100.0,7476
+D0,XGBoost,0.5,SUMMARY,det=73.06 fa=36.46,68.30032920201143,0
+D0,XGBoost,paper,SUMMARY,det=81.31 fa=68.92,56.19492448993787,0
+D0,Random Forest,0.5,P0 Clean phishing,Detection,99.99196076855053,12439
+D0,Random Forest,paper,P0 Clean phishing,Detection,100.0,12439
+D0,Random Forest,0.5,P1 Free HTTPS,Detection,99.8794115282579,12439
+D0,Random Forest,paper,P1 Free HTTPS,Detection,100.0,12439
+D0,Random Forest,0.5,P2 Domain instead of IP,Detection,99.99196076855053,12439
+D0,Random Forest,paper,P2 Domain instead of IP,Detection,100.0,12439
+D0,Random Forest,0.5,P3 Clean landing path,Detection,79.877803681968,12439
+D0,Random Forest,paper,P3 Clean landing path,Detection,97.74097596269796,12439
+D0,Random Forest,0.5,P4 HTTPS + domain + www,Detection,91.25331618297291,12439
+D0,Random Forest,paper,P4 HTTPS + domain + www,Detection,100.0,12439
+D0,Random Forest,0.5,P5 Full mimicry (P4 + clean path),Detection,0.0,12439
+D0,Random Forest,paper,P5 Full mimicry (P4 + clean path),Detection,11.938258702468044,12439
+D0,Random Forest,0.5,L0 Clean legitimate,False alarm,0.1203852327447833,7476
+D0,Random Forest,paper,L0 Clean legitimate,False alarm,1.0299625468164793,7476
+D0,Random Forest,0.5,L1 Inner page,False alarm,55.10968432316747,7476
+D0,Random Forest,paper,L1 Inner page,False alarm,99.86623863028358,7476
+D0,Random Forest,0.5,L2 HTTP (no TLS),False alarm,1.1904761904761905,7476
+D0,Random Forest,paper,L2 HTTP (no TLS),False alarm,100.0,7476
+D0,Random Forest,0.5,L3 Without www,False alarm,0.22739432851792402,7476
+D0,Random Forest,paper,L3 Without www,False alarm,82.54414125200643,7476
+D0,Random Forest,0.5,L4 Inner page over HTTP,False alarm,100.0,7476
+D0,Random Forest,paper,L4 Inner page over HTTP,False alarm,100.0,7476
+D0,Random Forest,0.5,SUMMARY,det=74.20 fa=39.13,67.53430486090474,0
+D0,Random Forest,paper,SUMMARY,det=81.94 fa=95.60,43.16662598123034,0
+D6,XGBoost,0.5,P0 Clean phishing,Detection,99.70254843636948,12439
+D6,XGBoost,paper,P0 Clean phishing,Detection,99.63019535332423,12439
+D6,XGBoost,0.5,P1 Free HTTPS,Detection,99.70254843636948,12439
+D6,XGBoost,paper,P1 Free HTTPS,Detection,99.58999919607685,12439
+D6,XGBoost,0.5,P2 Domain instead of IP,Detection,98.63333065358951,12439
+D6,XGBoost,paper,P2 Domain instead of IP,Detection,98.32783985850952,12439
+D6,XGBoost,0.5,P3 Clean landing path,Detection,98.16705522952006,12439
+D6,XGBoost,paper,P3 Clean landing path,Detection,97.50783825066324,12439
+D6,XGBoost,0.5,P4 HTTPS + domain + www,Detection,98.48058525604952,12439
+D6,XGBoost,paper,P4 HTTPS + domain + www,Detection,98.16705522952006,12439
+D6,XGBoost,0.5,P5 Full mimicry (P4 + clean path),Detection,43.669105233539675,12439
+D6,XGBoost,paper,P5 Full mimicry (P4 + clean path),Detection,41.506551973631325,12439
+D6,XGBoost,0.5,L0 Clean legitimate,False alarm,1.6185125735687533,7476
+D6,XGBoost,paper,L0 Clean legitimate,False alarm,1.1102193686463349,7476
+D6,XGBoost,0.5,L1 Inner page,False alarm,1.270733012306046,7476
+D6,XGBoost,paper,L1 Inner page,False alarm,0.9363295880149813,7476
+D6,XGBoost,0.5,L2 HTTP (no TLS),False alarm,25.214018191546284,7476
+D6,XGBoost,paper,L2 HTTP (no TLS),False alarm,9.550561797752808,7476
+D6,XGBoost,0.5,L3 Without www,False alarm,25.374531835205993,7476
+D6,XGBoost,paper,L3 Without www,False alarm,12.693953986088818,7476
+D6,XGBoost,0.5,L4 Inner page over HTTP,False alarm,1.4579989299090423,7476
+D6,XGBoost,paper,L4 Inner page over HTTP,False alarm,1.1369716425896201,7476
+D6,XGBoost,0.5,SUMMARY,det=87.73 fa=13.33,87.2006022347859,0
+D6,XGBoost,paper,SUMMARY,det=87.02 fa=6.08,90.47020132403432,0
+D6,Random Forest,0.5,P0 Clean phishing,Detection,99.71862689926843,12439
+D6,Random Forest,paper,P0 Clean phishing,Detection,99.28450840099686,12439
+D6,Random Forest,0.5,P1 Free HTTPS,Detection,99.69450920492001,12439
+D6,Random Forest,paper,P1 Free HTTPS,Detection,99.19607685505267,12439
+D6,Random Forest,0.5,P2 Domain instead of IP,Detection,98.41627140445374,12439
+D6,Random Forest,paper,P2 Domain instead of IP,Detection,95.46587346249699,12439
+D6,Random Forest,0.5,P3 Clean landing path,Detection,98.80215451402846,12439
+D6,Random Forest,paper,P3 Clean landing path,Detection,97.5801913337085,12439
+D6,Random Forest,0.5,P4 HTTPS + domain + www,Detection,98.20725138676742,12439
+D6,Random Forest,paper,P4 HTTPS + domain + www,Detection,95.16842189886647,12439
+D6,Random Forest,0.5,P5 Full mimicry (P4 + clean path),Detection,43.37165366990916,12439
+D6,Random Forest,paper,P5 Full mimicry (P4 + clean path),Detection,37.82458396977249,12439
+D6,Random Forest,0.5,L0 Clean legitimate,False alarm,2.648475120385233,7476
+D6,Random Forest,paper,L0 Clean legitimate,False alarm,0.8426966292134831,7476
+D6,Random Forest,0.5,L1 Inner page,False alarm,1.7388978063135367,7476
+D6,Random Forest,paper,L1 Inner page,False alarm,0.22739432851792402,7476
+D6,Random Forest,0.5,L2 HTTP (no TLS),False alarm,31.20652755484216,7476
+D6,Random Forest,paper,L2 HTTP (no TLS),False alarm,7.918673087212413,7476
+D6,Random Forest,0.5,L3 Without www,False alarm,31.835205992509362,7476
+D6,Random Forest,paper,L3 Without www,False alarm,7.463884430176565,7476
+D6,Random Forest,0.5,L4 Inner page over HTTP,False alarm,3.1300160513643664,7476
+D6,Random Forest,paper,L4 Inner page over HTTP,False alarm,0.17388978063135366,7476
+D6,Random Forest,0.5,SUMMARY,det=87.70 fa=16.98,85.36035309237921,0
+D6,Random Forest,paper,SUMMARY,det=85.05 fa=3.95,90.55053454867245,0

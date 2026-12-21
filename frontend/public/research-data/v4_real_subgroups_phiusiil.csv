@@ -1,0 +1,21 @@
+Defence,Model,Group,N,Measure,Rate
+D0,XGBoost,PhiUSIIL legitimate (all),97915,False-alarm rate,0.24306796711433387
+D0,XGBoost,PhiUSIIL phishing (all),100520,Detection rate,87.25726223637086
+D0,XGBoost,"PhiUSIIL phishing, HTTPS + www + homepage",1052,Detection rate,57.88973384030418
+D0,XGBoost,"PhiUSIIL phishing, HTTPS, other forms",47833,Detection rate,98.13935985616624
+D0,XGBoost,"PhiUSIIL phishing, plain HTTP",51635,Detection rate,77.77476517865789
+D0,Random Forest,PhiUSIIL legitimate (all),97915,False-alarm rate,0.09395904611142318
+D0,Random Forest,PhiUSIIL phishing (all),100520,Detection rate,98.99323517707919
+D0,Random Forest,"PhiUSIIL phishing, HTTPS + www + homepage",1052,Detection rate,47.14828897338403
+D0,Random Forest,"PhiUSIIL phishing, HTTPS, other forms",47833,Detection rate,99.0466832521481
+D0,Random Forest,"PhiUSIIL phishing, plain HTTP",51635,Detection rate,100.0
+D6,XGBoost,PhiUSIIL legitimate (all),97915,False-alarm rate,0.908951641730072
+D6,XGBoost,PhiUSIIL phishing (all),100520,Detection rate,65.71528054118583
+D6,XGBoost,"PhiUSIIL phishing, HTTPS + www + homepage",1052,Detection rate,51.14068441064639
+D6,XGBoost,"PhiUSIIL phishing, HTTPS, other forms",47833,Detection rate,79.71275061150251
+D6,XGBoost,"PhiUSIIL phishing, plain HTTP",51635,Detection rate,53.045414931732346
+D6,Random Forest,PhiUSIIL legitimate (all),97915,False-alarm rate,0.8415462390849205
+D6,Random Forest,PhiUSIIL phishing (all),100520,Detection rate,48.866892160764024
+D6,Random Forest,"PhiUSIIL phishing, HTTPS + www + homepage",1052,Detection rate,32.69961977186312
+D6,Random Forest,"PhiUSIIL phishing, HTTPS, other forms",47833,Detection rate,62.264545397528906
+D6,Random Forest,"PhiUSIIL phishing, plain HTTP",51635,Detection rate,36.7851263677738

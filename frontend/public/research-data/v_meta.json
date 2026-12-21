@@ -1,0 +1,7 @@
+{
+  "seed": 42,
+  "train_urls": 71691,
+  "test_urls": 19915,
+  "phiusiil_urls": 198435,
+  "minutes": 7.6
+}
